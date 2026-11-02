@@ -1,0 +1,697 @@
+<USER_REQUEST>
+ETAPA 3 — FUNIL TRADICIONAL, ÁUDIOS ENVIADOS E IDIOMAS
+
+Implemente esta etapa no projeto X1 GHOST, respeitando a arquitetura existente e as alterações das etapas anteriores.
+
+Leia, quando existirem:
+- docs/auditoria-etapa-1.md
+- docs/implementacao-etapa-2.md
+
+Confira o código real antes de editar. Se houver divergência entre os relatórios e a implementação, registre-a.
+
+CONTEXTO DO PRODUTO
+
+O X1 GHOST é um chat web próprio, acessado pelo navegador.
+
+Não é uma integração com WhatsApp.
+Não adicionar API da Meta, QR Code ou exigência de número de telefone.
+
+O vendedor pode escolher:
+1. Atendimento autônomo por IA.
+2. Funil tradicional por blocos.
+
+OBJETIVO DESTA ETAPA
+
+Implementar um construtor funcional de funil tradicional inteligente e fora da curva super estrategista em vendas em todas as etapas
+- Etapas organizáveis.
+- Mensagens de texto.
+- Áudio enviado pelo vendedor.
+- Imagem.
+- PDF.
+- Link de pagamento.
+- Controle de avanço e espera.
+- Versões por idioma.
+- Persistência e execução confiáveis.
+
+Remover a geração de voz sintética sem remover a possibilidade futura de transcrever áudios recebidos dos compradores.
+
+Não implementar nesta etapa:
+- Gravação de áudio pelo comprador.
+- Reformulação completa do chat público.
+- Engenharia reversa.
+- Confirmação automática de pagamento.
+- Entrega condicionada a pagamento.
+
+Esses recursos serão tratados nas próximas etapas.
+
+1. PLANO E PRESERVAÇÃO
+
+Antes de editar:
+- Identifique componentes, serviços e modelos do funil.
+- Identifique como as etapas são executadas no simulador.
+- Identifique dependências de síntese de voz.
+- Verifique como idioma e tradução funcionam atualmente.
+- Apresente um plano breve.
+
+Preserve:
+- Identidade visual escura com destaques verdes.
+- Destaque azul do modo tradicional, quando existente.
+- Configurações da IA autônoma.
+- Autenticação e isolamento entre vendedores.
+- Arquivos e funis cadastrados.
+- Recursos não relacionados a esta etapa.
+
+Não reescreva o projeto nem substitua bibliotecas sem necessidade demonstrada.
+
+2. REMOVER GERAÇÃO DE VOZ
+
+Remova da interface do funil:
+- Botão “Áudio IA”.
+- Opção “Kore”.
+- Opção de voz masculina sintética.
+- Seletores de voz gerada.
+- Comandos para gerar fala.
+- Indicadores de áudio gerado automaticamente por IA.
+- Mensagens que prometem tradução de voz automática.
+
+Substitua o botão de criação por:
+“Adicionar áudio”
+
+No editor da etapa, use:
+“Arquivo de áudio”
+“Enviar arquivo”
+“Substituir arquivo”
+“Remover arquivo”
+“Ouvir prévia”
+
+A única origem de novos áudios de saída será um arquivo enviado pelo vendedor.
+
+Remova chamadas de síntese de voz dos fluxos ativos.
+
+Antes de excluir dependências:
+- Verifique todos os usos.
+- Preserve gravação, reprodução e transcrição.
+- Preserve integrações de IA usadas para texto.
+- Não remova um serviço compartilhado por engano.
+
+Não apague áudios antigos silenciosamente.
+Preserve arquivos existentes e sua reprodução, mas não ofereça regeneração por IA.
+
+3. TIPOS DE ETAPA
+
+Padronize os tipos conforme o domínio real do projeto:
+
+- Texto.
+- Áudio.
+- Imagem.
+- PDF.
+- Link de pagamento.
+
+Cada etapa precisa de identificador estável, independente de sua posição visual.
+
+Campos comuns, quando aplicáveis:
+- ID.
+- Tipo.
+- Nome interno opcional.
+- Conteúdo por idioma.
+- Intervalo antes do envio.
+- Regra de avanço.
+- Próxima etapa.
+- Estado habilitado/desabilitado.
+
+Arquivos devem ser referenciados por IDs de recursos do sistema, não por caminhos de armazenamento enviados livremente pelo navegador.
+
+Não use a posição no array como identidade permanente da etapa.
+
+4. EDITOR E ORGANIZAÇÃO
+
+O vendedor deve poder:
+- Adicionar uma etapa.
+- Editar seu conteúdo.
+- Duplicar.
+- Excluir com confirmação.
+- Habilitar ou desabilitar.
+- Reordenar.
+- Selecionar a próxima etapa quando utilizar conexão explícita.
+- Visualizar avisos de configuração.
+- Testar no simulador.
+- Salvar o rascunho.
+- Publicar uma versão válida.
+
+Ofereça reordenação acessível:
+- Arrastar e soltar, se compatível com o projeto.
+- Alternativa por botões “Mover para cima” e “Mover para baixo”.
+
+Diferencie:
+A. Sequência padrão:
+A próxima etapa é a seguinte na ordem visual.
+
+B. Conexão explícita:
+A próxima etapa foi escolhida manualmente.
+
+Ao reordenar:
+- Atualize a sequência padrão.
+- Preserve conexões explícitas válidas.
+- Mostre quando a execução não seguir a ordem visual.
+
+Ao excluir:
+- Verifique etapas que apontam para a excluída.
+- Corrija referências com confirmação ou sinalize pendência.
+- Não deixe vínculos quebrados silenciosamente.
+
+Não adicione um editor visual complexo de grafo se a interface atual puder atender ao requisito com segurança.
+
+5. ETAPA DE TEXTO
+
+Permita:
+- Mensagem por idioma.
+- Quebras de linha.
+- Prévia.
+- Validação de conteúdo vazio.
+
+Não enviar mensagens vazias.
+
+Se uma etapa habilitada de texto estiver sem conteúdo utilizável:
+- Mostrar erro no editor.
+- Impedir publicação até correção, desativação ou exclusão.
+
+Sanitize conteúdo renderizado.
+Não executar HTML ou scripts fornecidos no texto.
+
+6. UPLOAD DE ÁUDIO
+
+Implemente upload real e persistente.
+
+Permita:
+- Selecionar arquivo.
+- Acompanhar envio.
+- Cancelar quando tecnicamente suportado.
+- Ouvir prévia.
+- Ver duração.
+- Substituir.
+- Remover vínculo da etapa.
+- Tentar novamente após falha.
+
+Considere MP3 e WAV inicialmente.
+
+Outros formatos podem ser aceitos se forem efetivamente compatíveis com:
+- Navegadores-alvo.
+- Player utilizado.
+- Armazenamento e processamento disponíveis.
+
+Valide:
+- Tamanho.
+- Formato real, não apenas extensão.
+- Integridade básica.
+- Permissão da conta sobre o arquivo.
+
+Defina limites configuráveis e informe-os na interface.
+
+Evite transcodificação desnecessária.
+Se houver conversão, execute no backend ou serviço apropriado, com estado e tratamento de falha.
+
+Diferencie:
+- Duração do arquivo.
+- Intervalo antes de enviar.
+- Tempo até avançar.
+
+Não presuma que o comprador ouviu o áudio inteiro apenas porque o arquivo foi exibido.
+
+O campo de texto de uma etapa de áudio, se mantido, deve ser identificado como:
+“Legenda ou alternativa em texto”
+
+Não o apresente como texto para gerar voz.
+
+7. ETAPA SEM ÁUDIO
+
+Requisito obrigatório:
+A ausência de áudio não pode travar o funil.
+
+Se não houver arquivo:
+- Mostrar aviso no editor.
+- Usar alternativa em texto apenas quando cadastrada e configurada para esse uso.
+- Caso contrário, pular a etapa e seguir o fluxo.
+- Não exibir player vazio.
+- Não criar áudio por IA.
+- Não enviar o nome do arquivo ou mensagens técnicas ao comprador.
+
+Um funil sem nenhuma etapa de áudio deve funcionar normalmente.
+
+Distinguir:
+A. Arquivo não cadastrado:
+Aplicar alternativa ou salto previsto.
+
+B. Arquivo cadastrado, mas temporariamente indisponível:
+Aplicar tratamento de falha e tentativa controlada antes do fallback.
+
+Registrar falhas operacionais sem expor detalhes técnicos ao comprador.
+
+8. IMAGEM E PDF
+
+Preserve e organize as etapas de imagem e PDF.
+
+Permita:
+- Upload.
+- Prévia apropriada.
+- Nome amigável.
+- Legenda opcional.
+- Substituição.
+- Remoção.
+- Arquivo específico por idioma, quando necessário.
+
+Valide tipo, tamanho e autorização.
+
+Não gere imagens fictícias de depoimentos ou resultados.
+
+IMPORTANTE:
+Um PDF enviado como etapa comum do funil não é automaticamente um produto protegido por pagamento.
+
+Deixe claro no editor:
+“Este arquivo será disponibilizado nesta etapa do atendimento.”
+
+A entrega condicionada a pagamento será implementada na Etapa 5.
+
+Não introduza uma opção “liberar após pagamento” sem implementar sua verificação real.
+
+9. LINK DE PAGAMENTO
+
+A etapa deve usar:
+- Link cadastrado na configuração aprovada do produto; ou
+- Link explicitamente configurado pelo vendedor nesta etapa, quando essa possibilidade fizer parte do modelo existente.
+
+Mostre claramente qual fonte está sendo usada.
+
+Valide URLs no backend e no frontend.
+
+Não:
+- Inventar link.
+- Confirmar pagamento.
+- Inferir pagamento por clique.
+- Liberar produto porque o comprador avançou a etapa.
+- Afirmar integração com um provedor só porque o domínio aparece no endereço.
+
+Se a etapa estiver habilitada e não houver link utilizável:
+- Mostrar pendência.
+- Impedir publicação até correção ou desativação da etapa.
+
+10. REGRAS DE AVANÇO
+
+Implemente, no mínimo:
+
+A. Automático:
+Avançar após o envio da etapa e o intervalo configurado.
+
+B. Aguardar resposta:
+Pausar até uma nova mensagem válida do comprador.
+
+C. Encerrar:
+Concluir o funil sem reiniciá-lo automaticamente.
+
+Um botão explícito de continuação pode ser incluído se compatível com o projeto, mas não deve ser apresentado como funcional sem implementação.
+
+Para “aguardar resposta”:
+- Mensagens anteriores à ativação da espera não contam.
+- Eventos técnicos não contam como resposta.
+- A mesma mensagem não pode liberar duas etapas consecutivas de espera.
+- A atualização da posição deve ser atômica ou ter proteção equivalente.
+
+Nesta etapa, não é necessário interpretar semanticamente a resposta para criar ramificações inteligentes.
+
+Não adicionar ramificação por IA sem pedido específico.
+
+Defina e documente o comportamento de mensagens recebidas:
+- Durante um intervalo automático.
+- Antes de uma etapa de espera.
+- Depois do encerramento do funil.
+
+Não ativar a IA autônoma automaticamente nesses casos.
+
+11. INTERVALOS E INDICADORES
+
+Substitua linguagem como:
+“Simular gravando áudio”
+
+Por opções neutras:
+- “Intervalo antes do envio”.
+- “Intervalo até a próxima etapa”.
+
+Use unidades claras, preferencialmente segundos na interface.
+
+Valide limites:
+- Não permitir números negativos.
+- Não permitir valores inválidos.
+- Limitar valores excessivos conforme o produto.
+
+Se houver indicador de processamento:
+- Ele não deve afirmar que uma pessoa está gravando em tempo real.
+- Não deve depender de uma geração de áudio inexistente.
+
+O frontend não pode ser a única fonte de verdade da posição do funil.
+
+12. EXECUTOR DO FUNIL
+
+Implemente ou consolide um serviço de execução compartilhável entre:
+- Simulador privado.
+- Futuro chat público.
+
+Persistir, conforme a arquitetura:
+- Conversa.
+- Versão publicada do funil.
+- Idioma de conteúdo.
+- Etapa atual.
+- Estado da execução.
+- Condição de espera.
+- Próximo horário elegível de execução, quando aplicável.
+- Etapas ou eventos já processados.
+- Motivo de pausa ou erro.
+
+Estados sugeridos:
+- Não iniciado.
+- Em execução.
+- Aguardando resposta.
+- Concluído.
+- Pausado.
+- Com falha recuperável.
+
+Adapte os nomes ao modelo existente.
+
+Requisitos:
+- Recarregar a página não reinicia o funil.
+- Duas abas não podem duplicar o envio.
+- Retentativas não criam a mesma mensagem novamente.
+- Requisições concorrentes não avançam duas vezes.
+- Etapas desabilitadas são ignoradas com segurança.
+- O comprador não escolhe livremente um ID de etapa para executar.
+- O servidor valida as transições.
+
+Use transações, controle de concorrência e chaves idempotentes conforme o banco disponível.
+
+Evite depender de timers mantidos apenas na memória de um processo ou navegador.
+
+Se a infraestrutura não permitir execução em segundo plano:
+- Documente a limitação.
+- Retome de forma determinística quando a sessão voltar.
+- Não alegue execução contínua em segundo plano.
+
+13. CICLOS E REFERÊNCIAS INVÁLIDAS
+
+Antes de publicar, valide:
+- Etapa inicial.
+- IDs únicos.
+- Próximas etapas existentes.
+- Etapas inalcançáveis.
+- Ciclos automáticos.
+- Conteúdo obrigatório.
+- Idiomas disponíveis.
+- Referências de arquivos.
+
+Para esta versão:
+- Bloqueie ciclos não suportados.
+- Não permita repetição infinita.
+- Adicione um limite defensivo de transições por execução.
+
+Quando pular uma etapa sem áudio, preserve a lógica de próxima etapa e aplique as mesmas proteções contra ciclos.
+
+14. RASCUNHO, PUBLICAÇÃO E VERSÕES
+
+Reutilize o mecanismo definido na Etapa 2.
+
+- Edições são feitas no rascunho.
+- Publicação cria ou ativa uma versão validada.
+- Conversas iniciadas permanecem vinculadas à sua versão.
+- Novas conversas usam a versão publicada atual.
+- Não alterar silenciosamente o conteúdo de conversas em andamento.
+
+Não substituir um funil publicado válido por um rascunho inválido.
+
+Reiniciar o simulador deve criar uma nova execução de teste ou limpar somente dados de teste conforme a arquitetura.
+
+Não apagar conversas reais ao reiniciar o simulador.
+
+15. MIGRAÇÃO DOS FUNIS EXISTENTES
+
+Mapeie o modelo antigo para o novo sem perda de conteúdo.
+
+Considere:
+- IDs e referências entre etapas.
+- Ordem.
+- Texto.
+- Links.
+- Arquivos.
+- Idiomas.
+- Delays.
+- Áudios antigos.
+- Estado publicado ou rascunho.
+
+Se o campo antigo de áudio continha texto usado para síntese:
+- Preserve-o como conteúdo legado.
+- Não o transforme automaticamente em mensagem enviada sem revisão.
+- Permita aproveitá-lo como legenda ou alternativa textual.
+
+Se uma propriedade antiga tiver significado ambíguo:
+- Não inventar a interpretação.
+- Registrar para revisão.
+- Preservar o valor original.
+
+A migração deve ser idempotente.
+
+16. IDIOMAS: SEPARAR TRÊS CONCEITOS
+
+A. IDIOMA DO PAINEL
+
+Traduz:
+- Menus.
+- Botões.
+- Labels.
+- Avisos.
+- Erros.
+- Mensagens administrativas.
+
+Não altera o conteúdo do funil.
+
+B. IDIOMA DO FUNIL
+
+Define a versão de:
+- Textos.
+- Legendas.
+- Arquivos.
+- Rótulos exibidos ao comprador.
+
+No editor, use uma indicação clara:
+“Editando conteúdo em: Português / English / Español”
+
+Trocar esse seletor não pode traduzir nem sobrescrever conteúdo automaticamente.
+
+C. IDIOMA DA IA AUTÔNOMA
+
+Preserve o comportamento da Etapa 2.
+Não confundir o idioma do painel com o idioma de resposta da IA.
+
+Use identificadores de locale consistentes com a arquitetura existente.
+
+17. TRADUÇÃO OPCIONAL
+
+Ofereça uma ação explícita:
+“Traduzir do idioma base”
+
+Regras:
+- O vendedor escolhe o idioma de destino.
+- A tradução gera uma versão de rascunho.
+- Permite revisar antes de publicar.
+- Não sobrescreve conteúdo manual sem confirmação.
+- Preserva a versão anterior quando necessário.
+- Não traduz a cada troca de aba.
+- Não altera nome comercial, URLs, preços, moeda ou condições.
+- Não cria benefícios, garantias ou urgência.
+- Não gera voz sintética.
+- Não traduz automaticamente o conteúdo interno de PDFs e imagens.
+
+Mantenha metadados úteis:
+- Idioma de origem.
+- Versão ou hash do conteúdo de origem.
+- Tradução automática ou edição manual.
+- Necessidade de revisão após alteração do original.
+
+Se o texto base mudar:
+- Marcar a tradução como possivelmente desatualizada.
+- Não sobrescrever automaticamente.
+
+Use o provedor real já integrado, com chamadas no backend e validação da saída.
+
+Se não houver credencial ou a tradução falhar:
+- Permitir edição manual.
+- Preservar os textos existentes.
+- Informar a falha.
+- Não preencher com tradução fictícia.
+
+18. ÁUDIOS E ARQUIVOS POR IDIOMA
+
+Cada idioma pode ter seu próprio arquivo.
+
+Exemplos:
+- Áudio em português.
+- Áudio em inglês enviado pelo vendedor.
+- Áudio em espanhol enviado pelo vendedor.
+
+Não produzir novas vozes a partir do original.
+
+Se faltar um arquivo:
+- Usar alternativa textual daquele idioma, se configurada.
+- Pular a etapa quando permitido.
+- Ou usar o arquivo do idioma base somente mediante configuração explícita do vendedor.
+
+Não enviar silenciosamente áudio em português em um funil configurado para inglês.
+
+Imagens ou PDFs podem ser compartilhados entre idiomas mediante escolha explícita.
+
+19. SELEÇÃO DO IDIOMA DA CONVERSA
+
+Para o funil tradicional, defina uma precedência documentada, por exemplo:
+
+1. Idioma fixado na campanha ou no link publicado.
+2. Escolha explícita do comprador, quando disponível.
+3. Idioma do navegador, se suportado e publicado.
+4. Idioma padrão do atendimento.
+
+Aceite somente locales permitidos.
+
+Parâmetros como ?lang=en devem selecionar um locale validado.
+Nunca devem ser tratados como instruções livres para a IA.
+
+Nesta etapa, implemente e teste o resolvedor no simulador ou serviço compartilhado. A interface pública será integrada na Etapa 4.
+
+Não escolha automaticamente um idioma sem versão publicada utilizável.
+
+Mantenha o idioma do funil estável durante a conversa.
+Uma eventual troca explícita deve ter comportamento definido e não reenviar etapas já concluídas.
+
+20. POLÍTICA DE FALLBACK
+
+Defina e exiba ao vendedor o comportamento para conteúdo ausente.
+
+Padrão recomendado:
+- Não misturar idiomas silenciosamente.
+- Não publicar uma versão textual incompleta.
+- Permitir pular áudio opcional sem arquivo.
+- Utilizar alternativa textual no idioma selecionado, quando cadastrada.
+- Recorrer ao idioma base somente quando autorizado.
+
+Se uma campanha solicitar um idioma indisponível:
+- Aplicar a política de fallback configurada.
+- Não inventar uma tradução em tempo real para o funil publicado.
+
+O atendimento autônomo pode responder dinamicamente em outro idioma, mas esse é um comportamento separado.
+
+21. ARMAZENAMENTO E SEGURANÇA
+
+Para arquivos:
+- Verificar propriedade e acesso no servidor.
+- Não permitir anexar arquivo de outra conta.
+- Usar armazenamento apropriado, não base64 persistido indiscriminadamente no banco.
+- Controlar acesso de acordo com a conversa e o tipo de material.
+- Não expor credenciais ou caminhos internos.
+- Não excluir um arquivo ainda referenciado por uma versão publicada ou conversa válida.
+- Definir limpeza segura de uploads órfãos.
+
+Para acesso do comprador:
+- O recurso deve pertencer ao atendimento/conversa autorizado.
+- Não confiar somente no ID do arquivo informado pelo navegador.
+
+Para áudio:
+- Verificar reprodução e busca na faixa, incluindo suporte a requisições por intervalo quando necessário.
+- Configurar CORS e URLs temporárias de forma compatível com o player.
+
+22. TESTES OBRIGATÓRIOS
+
+EDITOR:
+- Adicionar, editar, duplicar e excluir etapas.
+- Reordenar com mouse e controles acessíveis.
+- IDs permanecem estáveis.
+- Conexões explícitas são preservadas.
+- Exclusão não deixa referências silenciosamente inválidas.
+- Rascunho não altera versão publicada.
+
+ÁUDIO:
+- Upload e reprodução reais.
+- Arquivo inválido rejeitado.
+- Arquivo de outra conta rejeitado.
+- Substituição persistente.
+- Ausência de áudio aplica alternativa ou salto.
+- Funil só de texto funciona.
+- Nenhuma chamada de síntese de voz é feita.
+
+EXECUÇÃO:
+- Ordem correta.
+- Intervalos respeitados.
+- Espera por nova resposta funciona.
+- Uma mensagem não libera duas esperas.
+- Recarregar não duplica envio.
+- Duas abas não avançam duas vezes.
+- Retentativas são idempotentes.
+- Etapas desabilitadas são ignoradas.
+- Ciclo inválido é bloqueado.
+- Encerramento não reinicia automaticamente.
+- Modo tradicional não aciona a IA autônoma.
+
+IDIOMAS:
+- Trocar idioma do painel não altera o funil.
+- Trocar aba do editor não dispara tradução.
+- Tradução não modifica links nem condições comerciais.
+- Edição manual não é sobrescrita sem confirmação.
+- Mudança na origem sinaliza tradução desatualizada.
+- Falta de áudio segue a política configurada.
+- Locale inválido é rejeitado ou normalizado de forma segura.
+- Idioma não publicado não é usado como se estivesse pronto.
+
+MIGRAÇÃO:
+- Conteúdo antigo preservado.
+- IDs e conexões mantidos ou mapeados.
+- Reexecutar migração não duplica dados.
+
+Use mocks somente em testes identificados como tais.
+
+Não declare upload, tradução ou reprodução real como validados se não foram testados com os serviços correspondentes.
+
+23. ENTREGA FINAL
+
+Ao concluir, apresente:
+
+1. Mudanças implementadas.
+2. Arquivos e modelos alterados.
+3. Migrações necessárias.
+4. Como adicionar e organizar etapas.
+5. Como funciona áudio ausente.
+6. Como configurar avanço e espera.
+7. Como editar e traduzir idiomas.
+8. Como publicar e testar.
+9. Testes executados e resultados.
+10. Dependências ou configurações pendentes.
+11. Limitações conhecidas.
+
+Registre, se possível:
+docs/implementacao-etapa-3.md
+
+Diferencie claramente:
+- Implementado.
+- Testado automaticamente.
+- Validado com serviço real.
+- Pendente.
+
+Não declare “100% sem erros”.
+
+Pare ao concluir e aguarde a Etapa 4.
+
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-10-31T21:54:17-03:00.
+
+The user's current state is as follows:
+Active Document: d:\kraque\src\components\auth\AuthPage.tsx (LANGUAGE_UNSPECIFIED)
+Cursor is on line: 18
+Other open documents:
+- d:\kraque\src\components\chat\ChatContainer.tsx (LANGUAGE_UNSPECIFIED)
+- d:\kraque\index.html (LANGUAGE_UNSPECIFIED)
+- d:\kraque\tests\etapa2.test.js (LANGUAGE_UNSPECIFIED)
+- d:\kraque\src\lib\agentValidation.ts (LANGUAGE_UNSPECIFIED)
+- d:\kraque\server\src\extractorService.js (LANGUAGE_UNSPECIFIED)
+</ADDITIONAL_METADATA>

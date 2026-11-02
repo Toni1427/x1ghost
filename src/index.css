@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Global Scrollbar Removal & Overflow Prevention */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #111b21; /* coloca a mesma cor do fundo, assim se der vão não fica preto */
+  overscroll-behavior: none;
+  overflow: hidden;
+  max-width: 100vw;
+  height: 100dvh;
+  height: 100svh;
+}
+
+.whatsapp-container {
+  height: 100dvh; /* ISSO AQUI MATA A FAIXA PRETA */
+  height: 100svh;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: 0; /* no celular tira o arredondado igual WhatsApp oficial */
+}
+
+@media (min-width: 768px) {
+  .whatsapp-container {
+    border-radius: 12px; /* arredondado só no PC */
+  }
+}
+
+::-webkit-scrollbar {
+  display: none;
+  width: 0px;
+  height: 0px;
+}
+
+* {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@layer utilities {
+  /* WhatsApp chat background pattern */
+  .whatsapp-bg {
+    background-color: #efeae2;
+    background-image: radial-gradient(#d4ccc0 0.75px, transparent 0.75px), radial-gradient(#d4ccc0 0.75px, #efeae2 0.75px);
+    background-size: 30px 30px;
+    background-position: 0 0, 15px 15px;
+  }
+
+  .whatsapp-bg-dark {
+    background-color: #0b141a;
+    background-image: radial-gradient(#1f2c34 0.75px, transparent 0.75px), radial-gradient(#1f2c34 0.75px, #0b141a 0.75px);
+    background-size: 30px 30px;
+    background-position: 0 0, 15px 15px;
+  }
+
+  /* Custom subtle scrollbar */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 9999px;
+  }
+}
+
+/* Animations for message bubbles */
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-bubble {
+  animation: bubbleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Pulsing audio wave bars */
+@keyframes audioWave {
+  0%, 100% {
+    height: 30%;
+  }
+  50% {
+    height: 100%;
+  }
+}
+
+.animate-wave-bar {
+  animation: audioWave 1.2s ease-in-out infinite;
+}
+
