@@ -101,6 +101,8 @@ export const PublicChatPage: React.FC<PublicChatPageProps> = ({ slug }) => {
         },
         startNodeId: initialStartNodeId,
         nodes: initialNodes,
+        payment_config: data.payment_config,
+        defaultFunnelLanguage: data.defaultLanguage,
         agent_active_config: {
           version: 1,
           product_name: data.product_name || 'Meu Produto',

@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node server/src/index.js",
-    "test": "node --experimental-strip-types tests/etapa2.test.js && node --experimental-strip-types tests/etapa3.test.js && node --experimental-strip-types tests/etapa4.test.js && node --experimental-strip-types tests/etapa5.test.js",
+    "test": "node --experimental-strip-types tests/etapa2.test.js && node --experimental-strip-types tests/etapa3.test.js && node --experimental-strip-types tests/etapa4.test.js && node --experimental-strip-types tests/etapa5.test.js && node --experimental-strip-types tests/pacote1.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

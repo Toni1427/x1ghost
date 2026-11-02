@@ -18,6 +18,7 @@ import {
   DEFAULT_AUTONOMOUS_CHECKOUT_LINK,
 } from './agentRepository.js';
 import funnelTranslateHandler from '../../api/funnel/translate.js';
+import funnelPublishHandler from '../../api/funnel/publish.js';
 import publicChatHandler from '../../api/public/chat.js';
 import paymentHandler from '../../api/payment.js';
 
@@ -424,6 +425,11 @@ app.post('/api/agent/config', async (req, res) => {
 
 app.post('/api/funnel/translate', async (req, res) => {
   return funnelTranslateHandler(req, res);
+});
+
+// Publicação do atendimento (link /c/:slug) — mesma rota da Vercel.
+app.all('/api/funnel/publish', async (req, res) => {
+  return funnelPublishHandler(req, res);
 });
 
 // WhatsApp Simulated / Webhook Message Processor (Autonomous vs Funnel)

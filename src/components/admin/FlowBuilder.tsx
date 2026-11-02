@@ -13,7 +13,6 @@ import {
   DeliveryType,
   PaymentConfig,
 } from '../../types';
-import { supabase } from '../../lib/supabase';
 import { validatePixKey, PIX_DISCLAIMER } from '../../lib/paymentValidation';
 import {
   validatePaymentLink,
@@ -136,6 +135,13 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
+  // Estados de publicação real (Pacote 1)
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishBackend, setPublishBackend] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [isTogglingStatus, setIsTogglingStatus] = useState(false);
+
   const handleCopyLink = () => {
     const fullUrl = `${window.location.origin}/c/${publicSlug}`;
     if (navigator.clipboard) {
@@ -198,25 +204,6 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     flow.agent_version,
   ]);
 
-  // Load configuration from Supabase ia_config table
-  useEffect(() => {
-    if (!userId) return;
-    supabase
-      .from('ia_config')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) {
-          if (data.mode) onUpdateFlow({ ...flow, mode: data.mode });
-          if (data.persona !== undefined) setAutonomousPrompt(data.persona);
-          if (data.product_name) setProductName(data.product_name);
-          if (data.price !== undefined) setProductPrice(data.price);
-          if (data.checkout_link !== undefined) setCheckoutLink(data.checkout_link);
-        }
-      });
-  }, [userId]);
-
   const handleSwitchMode = async (newMode: 'autonomous' | 'funnel') => {
     const updatedFlow: FlowConfig = {
       ...flow,
@@ -247,44 +234,170 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
             autonomous_product_price: productPrice,
             autonomous_checkout_link: checkoutLink,
             flow: updatedFlow,
+            skip_extraction: true,
+            structured_data: structuredData || undefined,
           }),
         });
       } catch (err) {
         console.warn('[FlowBuilder] Error syncing mode to backend:', err);
       }
-
-      try {
-        await supabase.from('ia_config').upsert({
-          user_id: userId,
-          mode: newMode,
-          persona: autonomousPrompt.trim(),
-          product_name: productName.trim(),
-          price: productPrice.trim(),
-          checkout_link: checkoutLink.trim(),
-          updated_at: new Date().toISOString(),
-        });
-        await supabase.from('configuracoes').upsert({
-          user_id: userId,
-          mode: newMode,
-          persona: autonomousPrompt.trim(),
-          product_name: productName.trim(),
-          price: productPrice.trim(),
-          checkout_link: checkoutLink.trim(),
-          updated_at: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('[FlowBuilder] Error syncing mode to supabase:', err);
-      }
     }
+  };
+
+  /**
+   * Monta a configuração de pagamento a partir do estado atual da tela.
+   * Fonte única para salvar rascunho, ativar e publicar.
+   */
+  const buildCurrentPaymentConfig = (): PaymentConfig => ({
+    enabledMethods: enablePix ? ['external_link', 'pix_manual'] : ['external_link'],
+    defaultMethod: enablePix ? 'pix_manual' : 'external_link',
+    externalLink: {
+      enabled: Boolean(checkoutLink.trim()),
+      url: checkoutLink.trim(),
+      deliveryByCheckout: false,
+    },
+    pixManual: {
+      enabled: enablePix,
+      keyType: pixKeyType,
+      keyValue: pixKeyValue.trim(),
+      receiverName: pixReceiverName.trim() || productName.trim(),
+      bankName: pixBankName.trim() || undefined,
+      allowProofUpload,
+    },
+    integratedProvider: {
+      enabled: false,
+      provider: 'pending',
+      status: 'not_configured',
+    },
+    delivery: {
+      type: deliveryType,
+      digitalFile:
+        deliveryType === 'digital_file' && deliveryFileUrl
+          ? {
+              fileName: deliveryFileName,
+              fileUrl: deliveryFileUrl,
+            }
+          : undefined,
+      externalUrl:
+        deliveryType === 'external_url' && deliveryExternalUrl
+          ? {
+              url: deliveryExternalUrl,
+            }
+          : undefined,
+      instructionsText: deliveryType === 'instructions' ? deliveryInstructions : undefined,
+    },
+  });
+
+  /** Preço efetivo: campo explícito > preço extraído pelo servidor. */
+  const resolveEffectivePrice = () =>
+    productPrice.trim() || structuredData?.pricing?.cash_price?.trim() || '';
+
+  /**
+   * Compõe o flow que será gravado/publicado, já com o estado local mais recente.
+   * Evita publicar uma versão atrasada por causa de batching do React.
+   */
+  const composeFlowForPublish = (mode: 'autonomous' | 'funnel'): FlowConfig => {
+    const effectivePrice = resolveEffectivePrice();
+    return {
+      ...flow,
+      mode,
+      public_slug: publicSlug,
+      autonomous_prompt: autonomousPrompt.trim(),
+      autonomous_product_name: productName.trim(),
+      autonomous_product_price: effectivePrice,
+      autonomous_checkout_link: checkoutLink.trim(),
+      agent_structured_data: structuredData || undefined,
+      agent_active_config: activeConfig || undefined,
+      agent_version: agentVersion,
+      defaultFunnelLanguage:
+        flow.defaultFunnelLanguage || (mode === 'funnel' ? activeLanguage : 'pt'),
+      payment_config: buildCurrentPaymentConfig(),
+    };
+  };
+
+  /** Salva a configuração no backend (Clerk metadata) sem chamar a IA extratora. */
+  const saveToBackend = async (flowToSave: FlowConfig) => {
+    if (!userId) {
+      throw new Error('Faça login para salvar a configuração do atendimento.');
+    }
+
+    const res = await fetch('/api/agent/config', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': userId,
+      },
+      body: JSON.stringify({
+        userId,
+        mode: flowToSave.mode || 'autonomous',
+        autonomous_prompt: flowToSave.autonomous_prompt || '',
+        autonomous_product_name: flowToSave.autonomous_product_name || '',
+        autonomous_product_price: flowToSave.autonomous_product_price || '',
+        autonomous_checkout_link: flowToSave.autonomous_checkout_link || '',
+        flow: flowToSave,
+        skip_extraction: true,
+        structured_data: flowToSave.agent_structured_data || undefined,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Não foi possível salvar a configuração no servidor.');
+    }
+    return data;
+  };
+
+  /**
+   * Publica (ou pausa) o atendimento no backend durável.
+   * O link /c/{slug} só funciona após esta chamada retornar sucesso.
+   */
+  const publishAttendance = async (
+    flowToPublish: FlowConfig,
+    status: 'active' | 'paused' | 'unpublished'
+  ) => {
+    if (!userId) {
+      throw new Error('Faça login para publicar o atendimento.');
+    }
+
+    const res = await fetch('/api/funnel/publish', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': userId,
+      },
+      body: JSON.stringify({
+        userId,
+        slug: flowToPublish.public_slug,
+        status,
+        flow: flowToPublish,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Não foi possível publicar o atendimento.');
+    }
+
+    setPublishBackend(data.backend || null);
+    return data as { success: true; slug: string; status: string; backend?: string; warnings?: string[] };
   };
 
   const handleSaveAutonomous = async (activateNow: boolean = false) => {
     setCheckoutError(null);
+    setDraftError(null);
+    setPublishError(null);
 
     // Validação de formato da URL se fornecida
     const linkValidation = validatePaymentLink(checkoutLink);
     if (!linkValidation.isValid) {
       setCheckoutError(linkValidation.error || 'Link de pagamento inválido.');
+      return;
+    }
+
+    if (activateNow && autonomousPrompt.trim().length < 20) {
+      setCheckoutError(
+        'Descreva o produto no briefing (mínimo de 20 caracteres) antes de ativar o atendimento.'
+      );
       return;
     }
 
@@ -295,135 +408,74 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     }
 
     try {
-      let serverExtraction: any = null;
+      const flowToSave = composeFlowForPublish('autonomous');
 
-      if (userId) {
-        const res = await fetch('/api/agent/config', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-user-id': userId,
-          },
-          body: JSON.stringify({
-            userId,
-            mode: 'autonomous',
-            autonomous_prompt: autonomousPrompt.trim(),
-            autonomous_product_name: productName.trim(),
-            autonomous_product_price: productPrice.trim(),
-            autonomous_checkout_link: checkoutLink.trim(),
-            activate: activateNow,
-          }),
-        });
-
-        if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.error || 'Falha ao salvar no servidor');
-        }
-
-        const data = await res.json();
-        if (data.config) {
-          serverExtraction = data.config.structured_data || null;
-          if (data.config.structured_data) setStructuredData(data.config.structured_data);
-          if (data.config.active_config) setActiveConfig(data.config.active_config);
-          if (data.config.version) setAgentVersion(data.config.version);
-          if (data.config.validation_status) setValidationStatus(data.config.validation_status);
-          if (data.config.conflicts) setConflicts(data.config.conflicts);
-          if (data.config.missing_info) setMissingInfo(data.config.missing_info);
-        }
+      if (!userId) {
+        throw new Error('Faça login para salvar a configuração do atendimento.');
       }
 
-      const currentPaymentConfig: PaymentConfig = {
-        enabledMethods: enablePix ? ['external_link', 'pix_manual'] : ['external_link'],
-        defaultMethod: enablePix ? 'pix_manual' : 'external_link',
-        externalLink: {
-          enabled: true,
-          url: checkoutLink.trim(),
-          deliveryByCheckout: false,
+      const res = await fetch('/api/agent/config', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-id': userId,
         },
-        pixManual: {
-          enabled: enablePix,
-          keyType: pixKeyType,
-          keyValue: pixKeyValue.trim(),
-          receiverName: pixReceiverName.trim() || productName.trim(),
-          bankName: pixBankName.trim() || undefined,
-          allowProofUpload,
-        },
-        integratedProvider: {
-          enabled: false,
-          provider: 'pending',
-          status: 'not_configured',
-        },
-        delivery: {
-          type: deliveryType,
-          digitalFile:
-            deliveryType === 'digital_file' && deliveryFileUrl
-              ? {
-                  fileName: deliveryFileName,
-                  fileUrl: deliveryFileUrl,
-                }
-              : undefined,
-          externalUrl:
-            deliveryType === 'external_url' && deliveryExternalUrl
-              ? {
-                  url: deliveryExternalUrl,
-                }
-              : undefined,
-          instructionsText: deliveryType === 'instructions' ? deliveryInstructions : undefined,
-        },
-      };
+        body: JSON.stringify({
+          userId,
+          mode: 'autonomous',
+          autonomous_prompt: flowToSave.autonomous_prompt,
+          autonomous_product_name: flowToSave.autonomous_product_name,
+          autonomous_product_price: flowToSave.autonomous_product_price,
+          autonomous_checkout_link: flowToSave.autonomous_checkout_link,
+          flow: flowToSave,
+          activate: activateNow,
+          // Rascunho não precisa pagar o custo/latência da extração estruturada.
+          skip_extraction: !activateNow,
+          structured_data: flowToSave.agent_structured_data || undefined,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Falha ao salvar no servidor');
+      }
+
+      const savedConfig = data.config || {};
+      if (savedConfig.structured_data) setStructuredData(savedConfig.structured_data);
+      if (savedConfig.active_config) setActiveConfig(savedConfig.active_config);
+      if (savedConfig.version) setAgentVersion(savedConfig.version);
+      if (savedConfig.validation_status) setValidationStatus(savedConfig.validation_status);
+      if (savedConfig.conflicts) setConflicts(savedConfig.conflicts);
+      if (savedConfig.missing_info) setMissingInfo(savedConfig.missing_info);
 
       const updatedFlow: FlowConfig = {
-        ...flow,
-        mode: 'autonomous',
-        autonomous_prompt: autonomousPrompt.trim(),
-        autonomous_product_name: productName.trim(),
-        autonomous_product_price: productPrice.trim(),
-        autonomous_checkout_link: checkoutLink.trim(),
-        agent_structured_data: serverExtraction || structuredData || undefined,
-        payment_config: currentPaymentConfig,
-        agent_version: (agentVersion || 1) + 1,
+        ...flowToSave,
+        agent_structured_data:
+          savedConfig.structured_data || flowToSave.agent_structured_data || undefined,
         agent_active_config: activateNow
-          ? {
-              version: (agentVersion || 1) + 1,
+          ? savedConfig.active_config ||
+            flowToSave.agent_active_config || {
+              version: savedConfig.version || (agentVersion || 1) + 1,
               activated_at: new Date().toISOString(),
               product_name: productName.trim(),
               raw_text: autonomousPrompt.trim(),
               checkout_link: checkoutLink.trim(),
-              structured_data: serverExtraction || structuredData || undefined,
-              validation_status: validationStatus,
+              structured_data: savedConfig.structured_data || structuredData || undefined,
+              validation_status: savedConfig.validation_status || validationStatus,
             }
-          : activeConfig || undefined,
+          : flowToSave.agent_active_config,
+        agent_version: savedConfig.version || flowToSave.agent_version,
+        published_status: activateNow ? 'active' : publishedStatus,
       };
 
       onUpdateFlow(updatedFlow);
 
-      // Upsert to Supabase ia_config and configuracoes tables
-      if (userId) {
-        try {
-          await supabase.from('ia_config').upsert({
-            user_id: userId,
-            mode: 'autonomous',
-            persona: autonomousPrompt.trim(),
-            product_name: productName.trim(),
-            price: productPrice.trim(),
-            checkout_link: checkoutLink.trim(),
-            updated_at: new Date().toISOString(),
-          });
-          await supabase.from('configuracoes').upsert({
-            user_id: userId,
-            mode: 'autonomous',
-            persona: autonomousPrompt.trim(),
-            product_name: productName.trim(),
-            price: productPrice.trim(),
-            checkout_link: checkoutLink.trim(),
-            updated_at: new Date().toISOString(),
-          });
-        } catch (supabaseErr) {
-          console.warn('[FlowBuilder] Supabase ia_config save notice:', supabaseErr);
-        }
-      }
-
       if (activateNow) {
+        const published = await publishAttendance(updatedFlow, 'active');
+        setPublishedStatus('active');
+        if (published.warnings?.length) {
+          console.warn('[FlowBuilder] Avisos de publicação:', published.warnings);
+        }
         setActivationSuccess(true);
         setTimeout(() => setActivationSuccess(false), 3000);
       } else {
@@ -431,7 +483,11 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         setTimeout(() => setAutonomousSaveSuccess(false), 3000);
       }
     } catch (err: any) {
-      setCheckoutError(err.message || 'Erro ao salvar configurações autônomas');
+      if (activateNow) {
+        setPublishError(err.message || 'Erro ao ativar o atendimento.');
+      } else {
+        setDraftError(err.message || 'Erro ao salvar configurações autônomas');
+      }
     } finally {
       setIsSavingAutonomous(false);
       setIsActivating(false);
@@ -557,22 +613,31 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   };
 
   const handleSaveDraft = async () => {
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2000);
-    if (userId) {
-      try {
-        await supabase.from('funnels').upsert({
-          user_id: userId,
-          flow,
-          updated_at: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('Save draft warning:', err);
-      }
+    setDraftError(null);
+    setPublishError(null);
+    setIsSavingDraft(true);
+
+    try {
+      const flowToSave = composeFlowForPublish(
+        currentMode === 'funnel' ? 'funnel' : 'autonomous'
+      );
+      await saveToBackend(flowToSave);
+      onUpdateFlow(flowToSave);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+    } catch (err: any) {
+      setDraftError(err.message || 'Não foi possível salvar o rascunho.');
+    } finally {
+      setIsSavingDraft(false);
     }
   };
 
   const handlePublishFunnel = async () => {
+    if (!userId) {
+      setPublishError('Faça login para publicar o atendimento.');
+      return;
+    }
+
     const validation = validateFunnel(flow, activeLanguage);
     if (!validation.isValid) {
       setFunnelValidationErrors(validation.errors);
@@ -581,10 +646,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     }
     setFunnelValidationErrors([]);
     setFunnelValidationWarnings(validation.warnings);
+    setPublishError(null);
     setIsPublishingFunnel(true);
     try {
+      const flowToPublish = composeFlowForPublish('funnel');
       const nextVersion = (flow.funnel_version || 1) + 1;
-      const activeConfig: FunnelActiveConfig = {
+      const funnelActiveConfig: FunnelActiveConfig = {
         version: nextVersion,
         activated_at: new Date().toISOString(),
         startNodeId: flow.startNodeId,
@@ -592,27 +659,52 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         defaultLanguage: activeLanguage,
       };
       const updatedFlow: FlowConfig = {
-        ...flow,
+        ...flowToPublish,
         funnel_version: nextVersion,
-        funnel_active_config: activeConfig,
+        funnel_active_config: funnelActiveConfig,
         funnel_validation_status: 'valid',
+        published_status: 'active',
       };
+
+      await saveToBackend(updatedFlow);
+      const published = await publishAttendance(updatedFlow, 'active');
+
       onUpdateFlow(updatedFlow);
-      if (userId) {
-        await supabase.from('funnels').upsert({
-          user_id: userId,
-          flow: updatedFlow,
-          funnel_version: nextVersion,
-          funnel_active_config: activeConfig,
-          updated_at: new Date().toISOString(),
-        });
+      setPublishedStatus('active');
+      if (published.warnings?.length) {
+        console.warn('[FlowBuilder] Avisos de publicação:', published.warnings);
       }
       setPublishSuccess(true);
       setTimeout(() => setPublishSuccess(false), 3000);
     } catch (err: any) {
       console.error('Publish error:', err);
+      setPublishError(err.message || 'Erro ao publicar o atendimento.');
     } finally {
       setIsPublishingFunnel(false);
+    }
+  };
+
+  /** Liga/desliga o link público sem perder a configuração. */
+  const handleTogglePublishedStatus = async () => {
+    setPublishError(null);
+    setIsTogglingStatus(true);
+
+    try {
+      const nextStatus: 'active' | 'paused' =
+        publishedStatus === 'active' ? 'paused' : 'active';
+      const flowToSave = composeFlowForPublish(
+        currentMode === 'funnel' ? 'funnel' : 'autonomous'
+      );
+
+      await saveToBackend({ ...flowToSave, published_status: nextStatus });
+      await publishAttendance(flowToSave, nextStatus);
+
+      setPublishedStatus(nextStatus);
+      onUpdateFlow({ ...flowToSave, published_status: nextStatus });
+    } catch (err: any) {
+      setPublishError(err.message || 'Não foi possível alterar o status do atendimento.');
+    } finally {
+      setIsTogglingStatus(false);
     }
   };
 
@@ -970,9 +1062,41 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
           >
             {publishedStatus === 'active' ? '● Publicado e Ativo' : '○ Desativado'}
           </span>
+
+          {publishBackend && (
+            <span className="text-[10px] text-gray-500 font-mono">
+              persistência: {publishBackend}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleTogglePublishedStatus}
+            disabled={isTogglingStatus}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+              publishedStatus === 'active'
+                ? 'bg-[#151515] hover:bg-[#202020] text-rose-300 border-rose-500/40'
+                : 'bg-[#00FF00]/15 hover:bg-[#00FF00]/25 text-[#00FF00] border-[#00FF00]/40'
+            }`}
+          >
+            {isTogglingStatus ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : publishedStatus === 'active' ? (
+              <Pause className="w-3.5 h-3.5" />
+            ) : (
+              <Play className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {isTogglingStatus
+                ? 'Aplicando...'
+                : publishedStatus === 'active'
+                ? 'Desativar Link'
+                : 'Ativar Link'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={handleCopyLink}
@@ -992,6 +1116,21 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
             <span>Abrir Atendimento</span>
           </a>
         </div>
+
+        {publishError && (
+          <div className="w-full flex items-center gap-2 bg-red-950/60 border border-red-500/50 text-red-200 px-3 py-2 rounded-lg text-[11px]">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+            <span className="flex-1">{publishError}</span>
+            <button
+              type="button"
+              onClick={() => setPublishError(null)}
+              className="text-red-300 hover:text-white"
+              aria-label="Fechar aviso de publicação"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Content: Mode Autonomous VS Mode Funnel */}
@@ -1074,6 +1213,13 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                 <div className="mt-4 p-3 bg-red-950/70 border border-red-500/50 rounded-xl text-red-200 text-xs sm:text-sm flex items-center gap-2.5 animate-pulse">
                   <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
                   <span>{checkoutError}</span>
+                </div>
+              )}
+
+              {draftError && (
+                <div className="mt-4 p-3 bg-red-950/70 border border-red-500/50 rounded-xl text-red-200 text-xs sm:text-sm flex items-center gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{draftError}</span>
                 </div>
               )}
             </div>
@@ -1844,9 +1990,15 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                     <button
                       type="button"
                       onClick={handleSaveDraft}
-                      className="bg-[#181818] hover:bg-[#222] text-gray-200 hover:text-white border border-[#333] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                      disabled={isSavingDraft}
+                      className="bg-[#181818] hover:bg-[#222] text-gray-200 hover:text-white border border-[#333] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
                     >
-                      {saveSuccess ? (
+                      {isSavingDraft ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Salvando...</span>
+                        </>
+                      ) : saveSuccess ? (
                         <>
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#00FF00]" />
                           <span>Rascunho Salvo!</span>
@@ -1884,6 +2036,25 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                     </button>
                   </div>
                 </div>
+
+                {/* Erros reais de salvamento/publicação */}
+                {(draftError || publishError) && (
+                  <div className="p-3.5 bg-rose-950/40 border border-rose-800 rounded-xl flex items-start gap-2.5 text-xs text-rose-200">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span className="flex-1">{draftError || publishError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftError(null);
+                        setPublishError(null);
+                      }}
+                      className="text-rose-300 hover:text-white"
+                      aria-label="Fechar aviso"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 {/* Validation Errors & Warnings Alert Box */}
                 {funnelValidationErrors.length > 0 && (

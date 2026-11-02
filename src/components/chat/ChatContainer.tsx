@@ -508,6 +508,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           history,
           language,
           mode: flow.mode || 'autonomous',
+          // No chat público o servidor recarrega a configuração publicada pelo slug.
+          // Isso garante que a IA use o briefing real, e não dados manipuláveis no navegador.
+          slug: isPublicView ? publicSlug || flow.public_slug : undefined,
           autonomous_prompt: promptText,
           autonomous_product_name: productName,
           autonomous_checkout_link: checkoutUrl,
@@ -583,11 +586,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       }
 
       // If AI triggered closing/checkout or returned checkoutUrl, attach interactive checkout card!
-      if (data.checkoutUrl) {
-        const offerUrl = data.checkoutUrl;
-        const offerPrice = 'Acesso Imediato';
+      if (data.checkoutUrl || data.paymentAvailable) {
+        const offerUrl = data.checkoutUrl || '';
+        const offerPrice =
+          activeOrder?.amountFormatted || flow.autonomous_product_price || 'Acesso Imediato';
 
-        setCheckoutOfferData({ url: offerUrl, price: offerPrice });
+        if (offerUrl) {
+          setCheckoutOfferData({ url: offerUrl, price: offerPrice });
+        }
 
         const checkoutCardMsg: ChatMessageItem = {
           id: `checkout_offer_${Date.now()}`,
@@ -869,7 +875,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                   amountFormatted={
                     activeOrder?.amountFormatted ||
                     flow.autonomous_product_price ||
-                    'R$ 19,90'
+                    'Acesso Imediato'
                   }
                   method={activeOrder?.method || flow.payment_config?.defaultMethod || 'pix_manual'}
                   availableMethods={flow.payment_config?.enabledMethods || ['external_link', 'pix_manual']}

@@ -1,29 +1,105 @@
 import { validateBackendPaymentUrl } from '../../server/src/extractorService.js';
-
-// Warm lambda memory store for published attendances
-const publishedCache = new Map();
+import {
+  loadPublication,
+  registerInMemory,
+  getFromMemory,
+  normalizeSlug,
+} from '../../server/src/publicationStore.js';
 
 /**
- * Register or update a published attendance in the memory cache
+ * Registro em memória do atendimento publicado.
+ * Mantido por compatibilidade com testes e com lambdas "quentes".
+ * A persistência real fica em server/src/publicationStore.js (Supabase/Blob).
  */
 export const registerPublishedAttendance = (slug, data) => {
-  if (!slug) return;
-  publishedCache.set(slug.toLowerCase().trim(), {
-    ...data,
-    publishedAt: new Date().toISOString(),
-  });
+  registerInMemory(slug, data);
 };
 
+/** Apenas memória (síncrono) — usado em testes e caminhos legados. */
 export const getPublishedAttendance = (slug) => {
-  if (!slug) return null;
-  return publishedCache.get(slug.toLowerCase().trim()) || null;
+  return getFromMemory(slug);
 };
+
+/** Memória -> Supabase -> Vercel Blob. */
+export const getPublishedAttendanceAsync = async (slug) => {
+  const { publication } = await loadPublication(slug);
+  return publication;
+};
+
+const DEMO_SLUGS = new Set(['demo', 'atendimento-oficial', 'oficial', 'preview']);
+
+function buildDemoAttendance(slug) {
+  return {
+    slug,
+    status: 'active',
+    mode: 'autonomous',
+    attendant: {
+      name: 'Atendimento Comercial',
+      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
+      verifiedBadge: true,
+      isBusinessAccount: true,
+      statusType: 'online',
+      lastSeenTime: 'hoje às 14:32',
+      description: 'Atendimento virtual comercial',
+    },
+    product_name: 'Método Conversão X1 Ghost',
+    checkout_link: '',
+    defaultLanguage: 'pt',
+    raw_text: '',
+    greeting: {
+      pt: 'Olá! Seja muito bem-vindo ao nosso atendimento oficial. Como posso te ajudar hoje?',
+      en: 'Hello! Welcome to our official support. How can I help you today?',
+      es: '¡Hola! Bienvenido a nuestra atención oficial. ¿Cómo puedo ayudarte hoy?',
+    },
+  };
+}
+
+/** Remove qualquer dado interno/administrativo antes de enviar ao comprador. */
+function sanitizePaymentConfig(paymentConfig) {
+  if (!paymentConfig) return undefined;
+
+  return {
+    enabledMethods: Array.isArray(paymentConfig.enabledMethods)
+      ? paymentConfig.enabledMethods
+      : ['external_link'],
+    defaultMethod: paymentConfig.defaultMethod || 'external_link',
+    externalLink: paymentConfig.externalLink || undefined,
+    pixManual: paymentConfig.pixManual
+      ? {
+          enabled: !!paymentConfig.pixManual.enabled,
+          keyType: paymentConfig.pixManual.keyType,
+          keyValue: paymentConfig.pixManual.keyValue,
+          receiverName: paymentConfig.pixManual.receiverName,
+          bankName: paymentConfig.pixManual.bankName,
+          instructions: paymentConfig.pixManual.instructions,
+          allowProofUpload: !!paymentConfig.pixManual.allowProofUpload,
+        }
+      : undefined,
+    integratedProvider: paymentConfig.integratedProvider
+      ? {
+          enabled: !!paymentConfig.integratedProvider.enabled,
+          provider: paymentConfig.integratedProvider.provider || 'pending',
+          status: paymentConfig.integratedProvider.status || 'not_configured',
+        }
+      : undefined,
+    // O arquivo digital NUNCA é exposto na configuração pública.
+    // Ele só é liberado após a confirmação do pagamento (api/payment.js).
+    delivery: paymentConfig.delivery
+      ? {
+          type: paymentConfig.delivery.type || 'instructions',
+          externalUrl: paymentConfig.delivery.externalUrl,
+          instructionsText: paymentConfig.delivery.instructionsText,
+        }
+      : undefined,
+  };
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Accept');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -41,39 +117,23 @@ export default async function handler(req, res) {
     });
   }
 
-  const slug = rawSlug.toLowerCase().trim();
+  const slug = normalizeSlug(rawSlug);
 
   try {
-    // 1. Look in published memory cache
-    let attendance = publishedCache.get(slug);
+    let attendance = getFromMemory(slug);
+    let backend = attendance ? 'memory' : null;
 
-    // 2. Default initial/demo fallbacks for standard slugs
-    if (!attendance && (slug === 'demo' || slug === 'atendimento-oficial' || slug === 'oficial' || slug === 'preview')) {
-      attendance = {
-        slug,
-        status: 'active',
-        mode: 'autonomous',
-        attendant: {
-          name: 'Atendimento Comercial',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
-          verifiedBadge: true,
-          isBusinessAccount: true,
-          statusType: 'online',
-          lastSeenTime: 'hoje às 14:32',
-          description: 'Atendimento virtual comercial',
-        },
-        product_name: 'Método Conversão X1 Ghost',
-        checkout_link: 'https://pay.kirvano.com',
-        defaultLanguage: 'pt',
-        greeting: {
-          pt: 'Olá! Seja muito bem-vindo ao nosso atendimento oficial. Como posso te ajudar hoje?',
-          en: 'Hello! Welcome to our official support. How can I help you today?',
-          es: '¡Hola! Bienvenido a nuestra atención oficial. ¿Cómo puedo ayudarte hoy?',
-        },
-      };
+    if (!attendance) {
+      const loaded = await loadPublication(slug);
+      attendance = loaded.publication;
+      backend = loaded.backend;
     }
 
-    // 3. Not Found check
+    if (!attendance && DEMO_SLUGS.has(slug)) {
+      attendance = buildDemoAttendance(slug);
+      backend = 'demo';
+    }
+
     if (!attendance) {
       return res.status(404).json({
         success: false,
@@ -82,7 +142,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // 4. Deactivated or Paused check
     if (attendance.status === 'deactivated' || attendance.status === 'paused') {
       return res.status(200).json({
         success: false,
@@ -91,7 +150,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // 5. Unpublished check
     if (attendance.status === 'unpublished') {
       return res.status(200).json({
         success: false,
@@ -100,67 +158,65 @@ export default async function handler(req, res) {
       });
     }
 
-    // 6. Return strictly sanitized public attendance payload
-    // ZERO administrative prompts, ZERO Clerk user IDs or secrets, ZERO stack traces!
+    // Link de checkout higienizado (nunca aceita javascript:, data:, etc.)
     const checkoutValidation = validateBackendPaymentUrl(attendance.checkout_link || '');
-    const cleanCheckoutLink = checkoutValidation.isValid ? checkoutValidation.cleanUrl : '';
+    let cleanCheckoutLink = checkoutValidation.isValid ? checkoutValidation.cleanUrl : '';
+
+    const paymentConfig = sanitizePaymentConfig(attendance.payment_config);
+    if (!cleanCheckoutLink && paymentConfig?.externalLink?.url) {
+      const externalCheck = validateBackendPaymentUrl(paymentConfig.externalLink.url);
+      cleanCheckoutLink = externalCheck.isValid ? externalCheck.cleanUrl : '';
+    }
+
+    const mode = attendance.mode === 'funnel' ? 'funnel' : 'autonomous';
 
     const payload = {
       success: true,
       slug: attendance.slug || slug,
       status: 'active',
-      mode: attendance.mode === 'funnel' ? 'funnel' : 'autonomous',
+      mode,
+      backend,
       attendant: {
         name: attendance.attendant?.name || 'Atendimento Comercial',
-        avatarUrl: attendance.attendant?.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
+        avatarUrl:
+          attendance.attendant?.avatarUrl ||
+          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
         verifiedBadge: attendance.attendant?.verifiedBadge ?? true,
         isBusinessAccount: attendance.attendant?.isBusinessAccount ?? true,
         statusType: attendance.attendant?.statusType || 'online',
-        lastSeenTime: attendance.attendant?.lastSeenTime || 'hoje às 14:32',
+        lastSeenTime: attendance.attendant?.lastSeenTime || 'hoje',
         description: attendance.attendant?.description || 'Atendimento virtual comercial',
       },
       product_name: attendance.product_name || 'Meu Produto',
       checkout_link: cleanCheckoutLink,
-      price_formatted: attendance.price_formatted || (attendance.price_cents ? `R$ ${(attendance.price_cents / 100).toFixed(2).replace('.', ',')}` : undefined),
+      price_formatted:
+        attendance.price_formatted ||
+        (attendance.price_cents
+          ? `R$ ${(attendance.price_cents / 100).toFixed(2).replace('.', ',')}`
+          : undefined),
       price_cents: attendance.price_cents || undefined,
-      payment_config: attendance.payment_config ? {
-        enabledMethods: attendance.payment_config.enabledMethods || ['external_link'],
-        defaultMethod: attendance.payment_config.defaultMethod || 'external_link',
-        externalLink: attendance.payment_config.externalLink,
-        pixManual: attendance.payment_config.pixManual ? {
-          enabled: !!attendance.payment_config.pixManual.enabled,
-          keyType: attendance.payment_config.pixManual.keyType,
-          keyValue: attendance.payment_config.pixManual.keyValue,
-          receiverName: attendance.payment_config.pixManual.receiverName,
-          bankName: attendance.payment_config.pixManual.bankName,
-          instructions: attendance.payment_config.pixManual.instructions,
-          allowProofUpload: !!attendance.payment_config.pixManual.allowProofUpload,
-        } : undefined,
-        integratedProvider: attendance.payment_config.integratedProvider ? {
-          enabled: !!attendance.payment_config.integratedProvider.enabled,
-          provider: attendance.payment_config.integratedProvider.provider || 'pending',
-          status: attendance.payment_config.integratedProvider.status || 'not_configured',
-        } : undefined,
-        delivery: attendance.payment_config.delivery ? {
-          type: attendance.payment_config.delivery.type || 'instructions',
-          externalUrl: attendance.payment_config.delivery.externalUrl,
-          instructionsText: attendance.payment_config.delivery.instructionsText,
-          // Digital file URL is only exposed AFTER payment confirmation, NOT in public config!
-        } : undefined,
-      } : undefined,
+      payment_config: paymentConfig,
       defaultLanguage: attendance.defaultLanguage || 'pt',
       greeting: attendance.greeting || {
         pt: 'Olá! Como posso te ajudar hoje?',
         en: 'Hello! How can I help you today?',
         es: '¡Hola! ¿Cómo puedo ayudarte hoy?',
       },
+      // Sinaliza ao frontend se o vendedor já configurou o briefing da IA.
+      has_briefing: Boolean((attendance.raw_text || '').trim()),
     };
 
-    if (payload.mode === 'funnel' && attendance.funnel) {
-      payload.funnel = {
-        startNodeId: attendance.funnel.startNodeId || 'start',
-        nodes: attendance.funnel.nodes || {},
+    if (mode === 'funnel') {
+      const funnel = attendance.funnel || {
+        startNodeId: attendance.startNodeId,
+        nodes: attendance.nodes,
       };
+      if (funnel?.startNodeId && funnel?.nodes) {
+        payload.funnel = {
+          startNodeId: funnel.startNodeId,
+          nodes: funnel.nodes,
+        };
+      }
     }
 
     return res.status(200).json(payload);
@@ -173,4 +229,3 @@ export default async function handler(req, res) {
     });
   }
 }
-

@@ -1,4 +1,4 @@
-import { getPublishedAttendance } from './public/chat.js';
+import { getPublishedAttendanceAsync } from './public/chat.js';
 import {
   createOrder,
   getOrderById,
@@ -50,33 +50,29 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'buyerSessionId é obrigatório.' });
       }
 
-      const attendance = getPublishedAttendance(slug) || {
-        slug,
-        seller_id: 'default_seller',
-        product_name: 'Método Conversão X1 Ghost',
-        price_cents: 1990,
-        checkout_link: 'https://pay.kirvano.com',
-        payment_config: {
-          enabledMethods: ['external_link', 'pix_manual'],
-          defaultMethod: 'pix_manual',
-          pixManual: {
-            enabled: true,
-            keyType: 'email',
-            keyValue: 'pix@x1ghost.com',
-            receiverName: 'X1 GHOST OFICIAL',
-            allowProofUpload: true,
-          },
-        },
-      };
+      const attendance = await getPublishedAttendanceAsync(slug);
+      if (!attendance) {
+        return res.status(404).json({
+          success: false,
+          error:
+            'Atendimento não publicado ou não encontrado. O vendedor precisa publicar o link antes de receber pedidos.',
+        });
+      }
 
       const sellerId = attendance.seller_id || attendance.user_id || 'default_seller';
       const productName = attendance.product_name || 'Produto X1 Ghost';
 
       let amountCents = attendance.price_cents;
-      if (!amountCents) {
-        amountCents = parsePriceToCents(attendance.price_formatted || attendance.autonomous_product_price || '19.90');
+      if (!amountCents && attendance.price_formatted) {
+        amountCents = parsePriceToCents(attendance.price_formatted);
       }
-      if (!amountCents || amountCents <= 0) amountCents = 1990;
+      if (!amountCents || amountCents <= 0) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'O preço deste produto não está configurado. O vendedor precisa informar o valor antes de receber pedidos.',
+        });
+      }
 
       const offerCheck = validateOfferForPayment({
         productName,

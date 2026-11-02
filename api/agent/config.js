@@ -110,6 +110,8 @@ export default async function handler(req, res) {
       autonomous_checkout_link,
       flow,
       activate,
+      skip_extraction,
+      structured_data: providedStructuredData,
     } = req.body || {};
 
     const cleanMode = mode === 'funnel' ? 'funnel' : 'autonomous';
@@ -128,11 +130,27 @@ export default async function handler(req, res) {
     const previous = memoryCache.get(userId) || {};
     const nextVersion = (previous.version || 0) + 1;
 
-    // Extração estruturada com validação no servidor
-    const extraction = await extractStructuredProductInfo(rawPrompt, prodName, process.env.GOOGLE_API_KEY);
+    // Extração estruturada com validação no servidor.
+    // skip_extraction=true salva o rascunho exatamente como está, sem chamar o Gemini.
+    let extraction;
+    if (skip_extraction === true) {
+      extraction = {
+        structuredData:
+          providedStructuredData || previous.structured_data || null,
+        validationStatus: previous.validation_status || 'valid',
+        conflicts: previous.conflicts || [],
+        missingInfo: previous.missing_info || [],
+      };
+    } else {
+      extraction = await extractStructuredProductInfo(rawPrompt, prodName, process.env.GOOGLE_API_KEY);
+    }
 
     // Se solicitado para ativar ou se for a primeira versão válida
-    const shouldActivate = activate === true || (extraction.validationStatus === 'valid' && !previous.active_config);
+    const shouldActivate =
+      activate === true ||
+      (skip_extraction !== true &&
+        extraction.validationStatus === 'valid' &&
+        !previous.active_config);
 
     const activeConfig = shouldActivate
       ? {
@@ -141,7 +159,7 @@ export default async function handler(req, res) {
           product_name: prodName,
           raw_text: rawPrompt,
           checkout_link: urlCheck.cleanUrl,
-          structured_data: extraction.structuredData,
+          structured_data: extraction.structuredData || null,
           validation_status: extraction.validationStatus,
         }
       : previous.active_config || null;

@@ -2,6 +2,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { checkRateLimit } from '../server/src/rateLimiter.js';
 import { verifyUserSubscription } from '../server/src/clerkService.js';
 import { validateBackendPaymentUrl } from '../server/src/extractorService.js';
+import { loadPublication } from '../server/src/publicationStore.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
@@ -57,6 +58,7 @@ export default async function handler(req, res) {
       productContext = {},
       language = 'pt',
       mode: clientMode,
+      slug: publicSlug,
       autonomous_prompt: clientPrompt,
       autonomous_product_name: clientProdName,
       autonomous_product_price: clientPrice,
@@ -68,10 +70,23 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Message is required' });
     }
 
-    const currentMode = clientMode || 'autonomous';
+    // Atendimento público: recarrega a configuração publicada no servidor.
+    // O navegador do comprador nunca é fonte de verdade sobre produto/preço/link.
+    let published = null;
+    if (publicSlug && typeof publicSlug === 'string') {
+      try {
+        const loaded = await loadPublication(publicSlug);
+        published = loaded.publication || null;
+      } catch (err) {
+        console.warn('[API /api/chat] Failed to load published attendance:', err?.message);
+      }
+    }
 
-    // Prioriza dados da configuração ativa/aprovada do vendedor
+    const currentMode = published?.mode || clientMode || 'autonomous';
+
+    // Prioridade: snapshot publicado (servidor) > configuração ativa aprovada > dados do cliente
     const approvedName = (
+      published?.product_name ||
       activeConfig?.product_name ||
       clientProdName ||
       productContext.productName ||
@@ -79,15 +94,32 @@ export default async function handler(req, res) {
     ).trim();
 
     const approvedPrompt = (
+      published?.raw_text ||
       activeConfig?.raw_text ||
       clientPrompt ||
       productContext.description ||
       ''
     ).trim();
 
-    const rawCheckout = activeConfig?.checkout_link || clientLink || productContext.checkoutUrl || '';
+    const rawCheckout =
+      published?.checkout_link ||
+      activeConfig?.checkout_link ||
+      clientLink ||
+      productContext.checkoutUrl ||
+      '';
     const paymentCheck = validateBackendPaymentUrl(rawCheckout);
     const approvedCheckoutLink = paymentCheck.isValid ? paymentCheck.cleanUrl : '';
+
+    // Preço e pagamento vindos do snapshot público (se houver)
+    const approvedPrice =
+      published?.price_formatted ||
+      clientPrice ||
+      productContext.price ||
+      '';
+
+    const hasPixManual =
+      Boolean(published?.payment_config?.pixManual?.enabled) &&
+      Boolean(published?.payment_config?.pixManual?.keyValue);
 
     const attendantName = productContext.attendantName || 'Atendente';
     const langLabel = language === 'pt' ? 'Português do Brasil' : language === 'es' ? 'Espanhol' : 'Inglês';
@@ -100,14 +132,20 @@ Você é um assistente virtual de atendimento comercial. Seu objetivo é compree
 
 --- IDENTIDADE E FORMATO DO ATENDIMENTO ---
 - Nome de exibição: ${attendantName}
-- Idioma de resposta: ${langLabel} (responda sempre no idioma predominante da conversa).
+- Idioma de resposta: ${langLabel} (responda SEMPRE no idioma predominante das mensagens do comprador. Se ele escrever em outro idioma, adapte-se imediatamente e mantenha a conversa nesse idioma, sem avisar sobre a troca).
 - Canal: Chat web com estilo visual WhatsApp.
 - Formato obrigatório: Respostas curtas, naturais, diretas e acolhedoras (máximo 2 a 3 linhas por resposta). Nunca envie textões cansativos ou listas gigantes.
 - Tipo de saída: EXCLUSIVAMENTE TEXTO. Você NUNCA envia áudio, apenas texto. Se o cliente enviar áudio, você entende perfeitamente e responde em texto.
 
 --- DADOS COMERCIAIS APROVADOS DO PRODUTO (BASE EXCLUSIVA DA OFERTA) ---
 Nome do Produto: ${approvedName}
+Preço: ${approvedPrice || '[NÃO INFORMADO PELO VENDEDOR]'}
 Link de Pagamento Cadastrado: ${approvedCheckoutLink ? approvedCheckoutLink : '[NENHUM LINK CADASTRADO NO MOMENTO]'}
+Pix manual no próprio chat: ${
+        hasPixManual
+          ? `DISPONÍVEL (chave ${published?.payment_config?.pixManual?.keyType || 'pix'}: ${published?.payment_config?.pixManual?.keyValue}). O botão de pagamento aparece automaticamente no chat; não precisa digitar a chave na conversa.`
+          : 'NÃO CONFIGURADO'
+      }
 
 Informações, Orientações e Regras Cadastradas pelo Vendedor:
 """
@@ -120,8 +158,8 @@ ${approvedPrompt || 'Nenhuma informação detalhada informada ainda pelo vendedo
 3. Trate objeções com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefícios aprovados do produto.
 4. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenção clara de compra ou solicitação direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
 5. Quando houver intenção clara de compra:
-   - Se o link de pagamento estiver disponível (${approvedCheckoutLink ? 'SIM' : 'NÃO'}), forneça-o educadamente e inclua a tag [TRIGGER_CHECKOUT].
-   - Se NÃO houver link de pagamento cadastrado, informe com transparência: "O link de pagamento ainda está sendo preparado pela nossa equipe. Caso queira, posso tirar mais dúvidas sobre o produto enquanto isso!"
+   - Se existir link de pagamento (${approvedCheckoutLink ? 'SIM' : 'NÃO'}) ou Pix manual configurado (${hasPixManual ? 'SIM' : 'NÃO'}), sinalize o fechamento com a tag [TRIGGER_CHECKOUT] e diga em uma frase curta que o pagamento seguro já está disponível no chat.
+   - Se NENHUMA forma de pagamento estiver cadastrada, informe com transparência: "O link de pagamento ainda está sendo preparado pela nossa equipe. Caso queira, posso tirar mais dúvidas sobre o produto enquanto isso!"
 6. NUNCA invente descontos, bônus, parcelamentos ou valores que não estejam expressamente descritos nas informações do produto.
 7. NUNCA invente garantias, depoimentos, provas sociais ou urgência falsa.
 8. NUNCA afirme que um pagamento foi confirmado ou que um produto foi entregue sem evento do sistema.
@@ -203,6 +241,7 @@ Diretrizes:
       reply: cleanReply || replyText,
       mode: currentMode,
       checkoutUrl,
+      paymentAvailable: Boolean(approvedCheckoutLink) || hasPixManual,
       audioToSpeak: null, // IA vendedora responde APENAS EM TEXTO
       rawReply: replyText,
     });
