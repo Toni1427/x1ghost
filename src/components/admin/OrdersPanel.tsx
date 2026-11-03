@@ -15,6 +15,11 @@ import {
   RotateCcw,
   Eye,
   Check,
+  Play,
+  Undo2,
+  TrendingUp,
+  PackageCheck,
+  TimerOff,
 } from 'lucide-react';
 import type { Order, FinancialAuditLog } from '../../types';
 
@@ -28,7 +33,14 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
     totalOrders: 0,
     pendingOrders: 0,
     confirmedOrders: 0,
+    refundedOrders: 0,
+    cancelledOrders: 0,
+    deliveredOrders: 0,
+    deliveryPendingOrders: 0,
+    abandonedOrders: 0,
     totalRevenueCents: 0,
+    averageTicketCents: 0,
+    conversionRate: 0,
   });
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,13 +63,16 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
       const res = await fetch(`/api/payment/orders?sellerId=${userId}`, {
         headers: { 'x-user-id': userId },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setOrders(data.orders || []);
-        if (data.stats) setStats(data.stats);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Não foi possível carregar os pedidos.');
       }
-    } catch (err) {
+      setOrders(data.orders || []);
+      if (data.stats) setStats({ ...stats, ...data.stats });
+    } catch (err: any) {
       console.error('Falha ao carregar pedidos', err);
+      setActionSuccessMessage(err?.message || 'Falha ao carregar pedidos.');
+      setTimeout(() => setActionSuccessMessage(null), 4000);
     } finally {
       setIsLoading(false);
     }

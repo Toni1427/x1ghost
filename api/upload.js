@@ -1,5 +1,18 @@
 import { put } from '@vercel/blob';
 
+/**
+ * Upload de arquivos (áudio, imagem, PDF) para o funil.
+ *
+ * Prioridade:
+ *   1. Vercel Blob (quando BLOB_READ_WRITE_TOKEN está configurado) — produção.
+ *   2. Memória (Map) — desenvolvimento/local, sem token. O URL retornado é um
+ *      blob: URL local que funciona apenas na sessão atual do navegador.
+ *
+ * Nunca falha silenciosamente: se não houver nem Blob nem memória, retorna erro claro.
+ */
+
+const memoryStore = new Map(); // pathname -> { url, buffer, contentType, filename, size }
+
 export const config = {
   api: {
     bodyParser: {
@@ -46,9 +59,8 @@ export default async function handler(req, res) {
     const pathname = `${folder}/${Date.now()}_${cleanFilename}`;
     const token = process.env.BLOB_READ_WRITE_TOKEN;
 
-    console.log(`[Vercel Blob Upload] Enviando "${pathname}" (${buffer.length} bytes)...`);
+    console.log(`[Upload] Enviando "${pathname}" (${buffer.length} bytes)...`);
 
-    // Put directly into Vercel Blob (exclusive cloud storage, zero local fs)
     const putOptions = {
       access: 'public',
       contentType: contentType || (isImage ? 'image/png' : isAudio ? 'audio/mpeg' : 'application/pdf'),
@@ -56,28 +68,51 @@ export default async function handler(req, res) {
 
     if (token) {
       putOptions.token = token;
+      const blob = await put(pathname, buffer, putOptions);
+      console.log(`[Upload] Sucesso (Vercel Blob): ${blob.url}`);
+      return res.status(200).json({
+        success: true,
+        url: blob.url,
+        downloadUrl: blob.downloadUrl || blob.url,
+        pathname: blob.pathname,
+        filename: cleanFilename,
+        size: buffer.length,
+        provider: 'vercel-blob',
+        type: isImage ? 'image' : isAudio ? 'audio' : 'pdf',
+      });
     }
 
-    const blob = await put(pathname, buffer, putOptions);
+    // Fallback para desenvolvimento sem BLOB_READ_WRITE_TOKEN.
+    // Cria um blob: URL local que funciona no navegador atual.
+    const blob = new Blob([buffer], { type: putOptions.contentType });
+    const localUrl = URL.createObjectURL(blob);
+    memoryStore.set(pathname, {
+      url: localUrl,
+      buffer,
+      contentType: putOptions.contentType,
+      filename: cleanFilename,
+      size: buffer.length,
+    });
 
-    console.log(`[Vercel Blob Upload] Sucesso: ${blob.url}`);
+    console.log(`[Upload] Sucesso (memória local): ${localUrl}`);
 
     return res.status(200).json({
       success: true,
-      url: blob.url,
-      downloadUrl: blob.downloadUrl || blob.url,
-      pathname: blob.pathname,
+      url: localUrl,
+      downloadUrl: localUrl,
+      pathname,
       filename: cleanFilename,
       size: buffer.length,
-      provider: 'vercel-blob',
+      provider: 'memory-local',
       type: isImage ? 'image' : isAudio ? 'audio' : 'pdf',
+      warning: 'Arquivo armazenado apenas em memória local (desenvolvimento). Configure BLOB_READ_WRITE_TOKEN para persistência durável.',
     });
   } catch (error) {
     console.error('[API /api/upload Error]:', error);
     return res.status(500).json({
-      error: error.message || 'Falha ao processar upload no Vercel Blob.',
+      error: error.message || 'Falha ao processar upload.',
       hint: !process.env.BLOB_READ_WRITE_TOKEN
-        ? 'Verifique se a variável BLOB_READ_WRITE_TOKEN está configurada no painel da Vercel (Storage -> Blob).'
+        ? 'Configure BLOB_READ_WRITE_TOKEN no painel da Vercel (Storage -> Blob) para uploads em produção.'
         : undefined,
     });
   }

@@ -102,13 +102,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     flow.autonomous_prompt || initialMigration.updatedPrompt || ''
   );
 
-  const [productName, setProductName] = useState(
-    flow.autonomous_product_name || initialMigration.updatedProductName || 'Meu Produto'
-  );
-
-  const [productPrice, setProductPrice] = useState(
-    flow.autonomous_product_price || initialMigration.updatedPrice || ''
-  );
+  // Nome do Produto e Preço removidos — cliente informa tudo na caixa Persona (Imagem 1)
 
   const [checkoutLink, setCheckoutLink] = useState(
     flow.autonomous_checkout_link || initialMigration.updatedCheckoutLink || ''
@@ -142,6 +136,37 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
 
+  // Sincroniza o status exibido com o que está realmente publicado no servidor.
+  useEffect(() => {
+    if (!publicSlug) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/funnel/publish?slug=${encodeURIComponent(publicSlug)}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (res.ok && data.success) {
+          setPublishedStatus(data.status || 'active');
+          setPublishBackend(data.backend || null);
+        } else if (res.status === 404) {
+          setPublishedStatus('unpublished');
+          setPublishBackend(null);
+        }
+      } catch {
+        // Silencioso: o status local continua válido até a próxima ação.
+      }
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [publicSlug]);
+
   const handleCopyLink = () => {
     const fullUrl = `${window.location.origin}/c/${publicSlug}`;
     if (navigator.clipboard) {
@@ -166,13 +191,19 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [isActivating, setIsActivating] = useState(false);
   const [activationSuccess, setActivationSuccess] = useState(false);
 
-  // Estados de Pagamentos e Pix Manual (Etapa 5)
+  // Estados de Pagamentos e Pix Manual (Etapa 5) — 3 modos de checkout
+  type CheckoutMode = 'pix_manual' | 'external_link' | 'integrated';
+  const [checkoutMode, setCheckoutMode] = useState<CheckoutMode>(flow.payment_config?.defaultMethod as CheckoutMode || 'pix_manual');
   const [enablePix, setEnablePix] = useState<boolean>(flow.payment_config?.pixManual?.enabled ?? true);
   const [pixKeyType, setPixKeyType] = useState<PixKeyType>(flow.payment_config?.pixManual?.keyType || 'email');
   const [pixKeyValue, setPixKeyValue] = useState<string>(flow.payment_config?.pixManual?.keyValue || '');
   const [pixReceiverName, setPixReceiverName] = useState<string>(flow.payment_config?.pixManual?.receiverName || '');
   const [pixBankName, setPixBankName] = useState<string>(flow.payment_config?.pixManual?.bankName || '');
   const [allowProofUpload, setAllowProofUpload] = useState<boolean>(flow.payment_config?.pixManual?.allowProofUpload ?? true);
+
+  // Webhook + auto PDF delivery (API integração genérica — não hardcode Kirvano/Kiwify)
+  const [webhookUrl, setWebhookUrl] = useState<string>(flow.payment_config?.integratedProvider?.webhookUrl || '');
+  const [autoPdfDelivery, setAutoPdfDelivery] = useState<boolean>(flow.payment_config?.integratedProvider?.autoPdfDelivery ?? false);
 
   // Estados de Entrega pós-pagamento
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(flow.payment_config?.delivery?.type || 'digital_file');
@@ -182,22 +213,18 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [deliveryInstructions, setDeliveryInstructions] = useState<string>(flow.payment_config?.delivery?.instructionsText || '');
 
   // Verificações em tempo real
-  const nameCheck = checkProductNameConsistency(productName, autonomousPrompt);
+  const nameCheck = checkProductNameConsistency('', autonomousPrompt);
   const paymentUrlCheck = validatePaymentLink(checkoutLink);
   const pixKeyCheck = enablePix && pixKeyValue ? validatePixKey(pixKeyType, pixKeyValue) : { isValid: true, disclaimer: PIX_DISCLAIMER };
 
   useEffect(() => {
     if (flow.autonomous_prompt) setAutonomousPrompt(flow.autonomous_prompt);
-    if (flow.autonomous_product_name) setProductName(flow.autonomous_product_name);
-    if (flow.autonomous_product_price) setProductPrice(flow.autonomous_product_price);
     if (flow.autonomous_checkout_link !== undefined) setCheckoutLink(flow.autonomous_checkout_link);
     if (flow.agent_structured_data) setStructuredData(flow.agent_structured_data);
     if (flow.agent_active_config) setActiveConfig(flow.agent_active_config);
     if (flow.agent_version) setAgentVersion(flow.agent_version);
   }, [
     flow.autonomous_prompt,
-    flow.autonomous_product_name,
-    flow.autonomous_product_price,
     flow.autonomous_checkout_link,
     flow.agent_structured_data,
     flow.agent_active_config,
@@ -209,8 +236,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       ...flow,
       mode: newMode,
       autonomous_prompt: autonomousPrompt,
-      autonomous_product_name: productName,
-      autonomous_product_price: productPrice,
+      autonomous_product_name: '',
+      autonomous_product_price: '',
       autonomous_checkout_link: checkoutLink,
       agent_structured_data: structuredData || undefined,
       agent_active_config: activeConfig || undefined,
@@ -230,8 +257,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
             userId,
             mode: newMode,
             autonomous_prompt: autonomousPrompt,
-            autonomous_product_name: productName,
-            autonomous_product_price: productPrice,
+            autonomous_product_name: '',
+            autonomous_product_price: '',
             autonomous_checkout_link: checkoutLink,
             flow: updatedFlow,
             skip_extraction: true,
@@ -249,25 +276,27 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
    * Fonte única para salvar rascunho, ativar e publicar.
    */
   const buildCurrentPaymentConfig = (): PaymentConfig => ({
-    enabledMethods: enablePix ? ['external_link', 'pix_manual'] : ['external_link'],
-    defaultMethod: enablePix ? 'pix_manual' : 'external_link',
+    enabledMethods: [checkoutMode],
+    defaultMethod: checkoutMode,
     externalLink: {
-      enabled: Boolean(checkoutLink.trim()),
+      enabled: checkoutMode === 'external_link' && Boolean(checkoutLink.trim()),
       url: checkoutLink.trim(),
       deliveryByCheckout: false,
     },
     pixManual: {
-      enabled: enablePix,
+      enabled: checkoutMode === 'pix_manual',
       keyType: pixKeyType,
       keyValue: pixKeyValue.trim(),
-      receiverName: pixReceiverName.trim() || productName.trim(),
+      receiverName: pixReceiverName.trim() || 'Atendimento Comercial',
       bankName: pixBankName.trim() || undefined,
       allowProofUpload,
     },
     integratedProvider: {
-      enabled: false,
-      provider: 'pending',
-      status: 'not_configured',
+      enabled: checkoutMode === 'integrated',
+      provider: 'generic',
+      status: checkoutMode === 'integrated' && webhookUrl.trim() ? 'sandbox' : 'not_configured',
+      webhookUrl: webhookUrl.trim(),
+      autoPdfDelivery: autoPdfDelivery,
     },
     delivery: {
       type: deliveryType,
@@ -288,23 +317,22 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     },
   });
 
-  /** Preço efetivo: campo explícito > preço extraído pelo servidor. */
+  /** Preço efetivo: preço extraído pelo servidor (Nome do Produto e Preço removidos — cliente informa na Persona). */
   const resolveEffectivePrice = () =>
-    productPrice.trim() || structuredData?.pricing?.cash_price?.trim() || '';
+    structuredData?.pricing?.cash_price?.trim() || '';
 
   /**
    * Compõe o flow que será gravado/publicado, já com o estado local mais recente.
    * Evita publicar uma versão atrasada por causa de batching do React.
    */
   const composeFlowForPublish = (mode: 'autonomous' | 'funnel'): FlowConfig => {
-    const effectivePrice = resolveEffectivePrice();
     return {
       ...flow,
       mode,
       public_slug: publicSlug,
       autonomous_prompt: autonomousPrompt.trim(),
-      autonomous_product_name: productName.trim(),
-      autonomous_product_price: effectivePrice,
+      autonomous_product_name: '',
+      autonomous_product_price: '',
       autonomous_checkout_link: checkoutLink.trim(),
       agent_structured_data: structuredData || undefined,
       agent_active_config: activeConfig || undefined,
@@ -331,8 +359,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         userId,
         mode: flowToSave.mode || 'autonomous',
         autonomous_prompt: flowToSave.autonomous_prompt || '',
-        autonomous_product_name: flowToSave.autonomous_product_name || '',
-        autonomous_product_price: flowToSave.autonomous_product_price || '',
+        autonomous_product_name: '',
+        autonomous_product_price: '',
         autonomous_checkout_link: flowToSave.autonomous_checkout_link || '',
         flow: flowToSave,
         skip_extraction: true,
@@ -457,7 +485,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
             flowToSave.agent_active_config || {
               version: savedConfig.version || (agentVersion || 1) + 1,
               activated_at: new Date().toISOString(),
-              product_name: productName.trim(),
+              product_name: '',
               raw_text: autonomousPrompt.trim(),
               checkout_link: checkoutLink.trim(),
               structured_data: savedConfig.structured_data || structuredData || undefined,
@@ -866,15 +894,10 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
               es: '¡Hola! Escucha el audio arriba para más detalles.',
             }
           : undefined,
-      kirvanoOffer:
+      checkoutOffer:
         type === 'checkout'
           ? {
               checkoutUrl: '',
-              priceText: {
-                pt: 'R$ 97,00 à vista ou 12x de R$ 9,70',
-                en: '$19.90 one-time payment',
-                es: '$19.90 pago único',
-              },
               buttonText: {
                 pt: 'Garantir Minha Vaga',
                 en: 'Get Instant Access',
@@ -1070,54 +1093,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleTogglePublishedStatus}
-            disabled={isTogglingStatus}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium transition-colors cursor-pointer disabled:opacity-50 ${
-              publishedStatus === 'active'
-                ? 'bg-[#151515] hover:bg-[#202020] text-rose-300 border-rose-500/40'
-                : 'bg-[#00FF00]/15 hover:bg-[#00FF00]/25 text-[#00FF00] border-[#00FF00]/40'
-            }`}
-          >
-            {isTogglingStatus ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : publishedStatus === 'active' ? (
-              <Pause className="w-3.5 h-3.5" />
-            ) : (
-              <Play className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {isTogglingStatus
-                ? 'Aplicando...'
-                : publishedStatus === 'active'
-                ? 'Desativar Link'
-                : 'Ativar Link'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="flex items-center gap-1.5 bg-[#151515] hover:bg-[#202020] text-gray-200 hover:text-white px-3 py-1.5 rounded-lg border border-[#333] transition-colors font-medium cursor-pointer"
-          >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00FF00]" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedLink ? 'Link Copiado!' : 'Copiar Link'}</span>
-          </button>
-
-          <a
-            href={`/c/${publicSlug}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 bg-[#00FF00] hover:bg-[#00cc00] text-black px-3 py-1.5 rounded-lg font-bold transition-all shadow-sm active:scale-95"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Abrir Atendimento</span>
-          </a>
-        </div>
-
-        {publishError && (
+          {publishError && (
           <div className="w-full flex items-center gap-2 bg-red-950/60 border border-red-500/50 text-red-200 px-3 py-2 rounded-lg text-[11px]">
             <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
             <span className="flex-1">{publishError}</span>
@@ -1264,39 +1240,13 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
               </div>
             </div>
 
-            {/* Field 2 & 3: Nome do Produto e Link de Pagamento */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Field 2: Nome do Produto */}
-              <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-5 space-y-2.5">
+            {/* Field 2: Link de Pagamento */}
+            <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-5 space-y-2.5">
+              <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-white flex items-center gap-2">
-                  <ShoppingBag className="w-4 h-4 text-[#00FF00]" />
-                  <span>2. Nome do Produto</span>
-                  <span className="text-red-400">*</span>
+                  <Link className="w-4 h-4 text-[#00FF00]" />
+                  <span>2. Link de pagamento</span>
                 </label>
-                <p className="text-xs text-gray-400">Referência principal do nome comercial mencionado nas conversas.</p>
-                <input
-                  type="text"
-                  value={productName}
-                  onChange={(e) => setProductName(e.target.value)}
-                  placeholder="Ex: Treinamento de Alta Performance X1"
-                  className="w-full px-4 py-2.5 bg-black border border-[#262626] focus:border-[#00FF00] rounded-xl text-sm text-white focus:outline-none transition-all"
-                />
-
-                {nameCheck.hasInconsistency && (
-                  <div className="p-2.5 bg-amber-950/40 border border-amber-500/40 rounded-xl text-amber-300 text-xs flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
-                    <span>{nameCheck.warning}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Field 3: Link de Pagamento */}
-              <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-5 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-bold text-white flex items-center gap-2">
-                    <Link className="w-4 h-4 text-[#00FF00]" />
-                    <span>3. Link de pagamento</span>
-                  </label>
                   {paymentUrlCheck.isHttps && (
                     <span className="text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30 flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" /> HTTPS Seguro
@@ -1335,16 +1285,16 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                 ) : null}
               </div>
 
-              {/* Field 3.1: Opções de Pagamento, Pix Manual e Entrega (Etapa 5) */}
+              {/* Field 2.1: 3 Modos de Checkout (Etapa 5) */}
               <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-5 space-y-4">
                 <div className="border-b border-[#1c1c1c] pb-3 flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
                       <QrCode className="w-4 h-4 text-[#00FF00]" />
-                      <span>3.1 Opções de Pagamento, Pix Manual & Entrega</span>
+                      <span>3.1 Modo de Checkout</span>
                     </h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      Configure se deseja aceitar Pix manual com chave e comprovante além do link de checkout externo.
+                      Escolha como o comprador paga: Pix manual com chave, link de checkout externo, ou integração via API com webhook e entrega automática de PDF.
                     </p>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00FF00]/10 text-[#00FF00] border border-[#00FF00]/30">
@@ -1352,27 +1302,48 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   </span>
                 </div>
 
-                {/* Habilitar Pix Manual Toggle */}
-                <div className="flex items-center justify-between bg-black/60 p-3.5 rounded-xl border border-[#222]">
-                  <div>
-                    <span className="text-xs font-bold text-white block">Aceitar Pix Manual no Chat</span>
-                    <span className="text-[11px] text-gray-400">
-                      Gera payload oficial BR Code e permite cópia de chave e envio de comprovante.
-                    </span>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={enablePix}
-                      onChange={(e) => setEnablePix(e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-9 h-5 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#00FF00]"></div>
-                  </label>
+                {/* 3 Modos de Checkout (mutuamente exclusivos) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutMode('pix_manual')}
+                    className={`text-xs py-3 px-3 rounded-xl font-bold transition-all flex flex-col items-center gap-1.5 ${
+                      checkoutMode === 'pix_manual'
+                        ? 'bg-[#00FF00] text-black shadow-neon'
+                        : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <span>💵</span>
+                    <span>PIX Manual</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutMode('external_link')}
+                    className={`text-xs py-3 px-3 rounded-xl font-bold transition-all flex flex-col items-center gap-1.5 ${
+                      checkoutMode === 'external_link'
+                        ? 'bg-[#00FF00] text-black shadow-neon'
+                        : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <span>🔗</span>
+                    <span>Link Checkout</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutMode('integrated')}
+                    className={`text-xs py-3 px-3 rounded-xl font-bold transition-all flex flex-col items-center gap-1.5 ${
+                      checkoutMode === 'integrated'
+                        ? 'bg-[#00FF00] text-black shadow-neon'
+                        : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <span>🔌</span>
+                    <span>API Integrada</span>
+                  </button>
                 </div>
 
-                {/* Pix Config Fields */}
-                {enablePix && (
+                {/* Modo: PIX Manual */}
+                {checkoutMode === 'pix_manual' && (
                   <div className="space-y-3 bg-black/40 p-4 rounded-xl border border-[#222]">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -1422,7 +1393,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
 
                     {pixKeyValue && !pixKeyCheck.isValid ? (
                       <div className="p-2 bg-red-950/40 border border-red-500/40 rounded-lg text-red-300 text-xs flex items-center gap-2">
-                        <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                        <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
                         <span>{pixKeyCheck.error}</span>
                       </div>
                     ) : (
@@ -1474,22 +1445,73 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   </div>
                 )}
 
-                {/* Provedores Integrados (Status Transparente) */}
-                <div className="p-3.5 bg-black/60 rounded-xl border border-[#222] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-300 flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5 text-gray-400" />
-                      <span>Provedor de Pagamento Integrado Direto</span>
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">
-                      Integração Pendente
-                    </span>
+                {/* Modo: Link de Checkout Externo */}
+                {checkoutMode === 'external_link' && (
+                  <div className="bg-black/40 p-4 rounded-xl border border-[#222]">
+                    <p className="text-xs text-gray-400 mb-3">
+                      O comprador é direcionado para o link de pagamento externo configurado no campo acima. A IA insere o link automaticamente no chat quando houver intenção de compra.
+                    </p>
+                    <div className="p-2 bg-[#141414] border border-[#262626] rounded-lg text-gray-400 text-xs flex items-center gap-2">
+                      <Info className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                      <span>Link configurado no campo "Link de pagamento" (Field 2).</span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Nenhum provedor direto (Mercado Pago / Asaas / Stripe) está autenticado com chaves ativas do vendedor. O sistema opera com segurança no modo <strong>Link Externo</strong> e <strong>Pix Manual com Auditoria</strong>.
-                  </p>
-                </div>
+                )}
 
+                {/* Modo: API Integrada (genérica — não hardcode Kirvano/Kiwify) */}
+                {checkoutMode === 'integrated' && (
+                  <div className="space-y-3 bg-black/40 p-4 rounded-xl border border-[#222]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1">
+                          Provedor de Pagamento
+                        </label>
+                        <select
+                          className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00]"
+                          defaultValue="generic"
+                          onChange={() => {}}
+                        >
+                          <option value="generic">API Genérica (qualquer gateway)</option>
+                          <option value="mercadopago">Mercado Pago</option>
+                          <option value="asaas">Asaas</option>
+                          <option value="stripe">Stripe</option>
+                        </select>
+                        <p className="text-[10px] text-gray-500 mt-1 italic">
+                          Integração via webhook/postback. Funciona com qualquer gateway de pagamento.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1">
+                          URL do Webhook (Postback)
+                        </label>
+                        <input
+                          type="url"
+                          value={webhookUrl}
+                          onChange={(e) => setWebhookUrl(e.target.value)}
+                          placeholder="https://seusite.com/api/webhook"
+                          className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white font-mono focus:outline-none focus:border-[#00FF00]"
+                        />
+                        <p className="text-[10px] text-gray-500 mt-1">
+                          Cole esta URL na seção de Webhooks/Postbacks do seu gateway para receber notificações em tempo real.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-[#1c1c1c]">
+                      <span className="text-xs text-gray-300">Entrega automática de PDF na conversa ou e-mail após pagamento confirmado</span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoPdfDelivery}
+                          onChange={(e) => setAutoPdfDelivery(e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-8 h-4 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#00FF00]"></div>
+                      </label>
+                    </div>
+                  </div>
+                )}
                 {/* Configuração de Entrega pós-pagamento */}
                 <div className="p-3.5 bg-black/60 rounded-xl border border-[#222] space-y-3">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-white">
@@ -1744,7 +1766,6 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
               </div>
             </div>
           </div>
-        </div>
       ) : (
         /* Funnel Mode: Two Columns (Nodes List + Editor) */
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
@@ -1806,7 +1827,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   node.type === 'file'
                     ? `📄 ${node.fileData?.fileName || 'Arquivo PDF'}`
                     : node.type === 'checkout'
-                    ? `💳 ${node.kirvanoOffer?.checkoutUrl || 'Sem link configurado'}`
+                    ? `💳 ${node.checkoutOffer?.checkoutUrl || 'Sem link configurado'}`
                     : node.type === 'audio'
                     ? `🎵 ${node.uploadedAudioName || node.textAlternative?.[activeLanguage] || 'Arquivo de Áudio'}`
                     : node.content?.[activeLanguage] || node.content?.pt || `[${node.type}]`;
@@ -1982,7 +2003,14 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                           </span>
                         )}
                       </h3>
-                      <p className="text-xs text-gray-400 font-mono">ID Estável: {selectedNode.id}</p>
+                      <p className="text-xs text-gray-400 font-mono">
+                        {selectedNode.customName ||
+                          (selectedNode.type === 'file'
+                            ? 'Arquivo PDF (Entrega)'
+                            : selectedNode.type === 'checkout'
+                            ? 'Link de Pagamento'
+                            : selectedNode.type)}
+                      </p>
                     </div>
                   </div>
 
@@ -2293,9 +2321,10 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                       {activeAudioUrl ? (
                         <div className="bg-black/90 p-4 rounded-xl border border-[#222] space-y-3">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-gray-300 flex items-center gap-1.5">
-                              <Play className="w-3.5 h-3.5 text-[#00FF00]" /> Ouvir prévia:
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <Play className="w-3.5 h-3.5 text-[#00FF00]" />
+                              <span className="text-xs font-bold text-gray-300">Áudio Cadastrado</span>
+                            </div>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
@@ -2325,13 +2354,9 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                               </button>
                             </div>
                           </div>
-
-                          <audio
-                            key={`${selectedNode.id}_${activeLanguage}_${activeAudioUrl}`}
-                            controls
-                            src={activeAudioUrl}
-                            className="w-full h-9"
-                          />
+                          <div className="text-[11px] text-gray-500 text-center mt-1">
+                            O áudio será enviado aos compradores nesta etapa. Sem arquivo, o funil segue como texto.
+                          </div>
                         </div>
                       ) : (
                         <div
@@ -2456,25 +2481,25 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                 )}
 
                 {/* 5. CHECKOUT NODE CONFIG */}
-                {selectedNode.type === 'checkout' && selectedNode.kirvanoOffer && (
+                {selectedNode.type === 'checkout' && selectedNode.checkoutOffer && (
                   <div className="p-4 bg-[#0e160e] border border-[#00FF00]/40 rounded-2xl space-y-3.5 shadow-[0_0_15px_rgba(0,255,0,0.1)]">
                     <div className="flex items-center gap-2 text-[#00FF00] font-black text-sm">
                       <ShoppingCart className="w-4 h-4" />
-                      <span>Configurações de Checkout da Oferta</span>
+                      <span>Configurações de Checkout</span>
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold text-gray-300 mb-1">
-                        Link de Checkout do Produto (Kiwify, Hotmart, Eduzz, Kirvano, etc)
+                        Link de Checkout do Produto (qualquer gateway de pagamento)
                       </label>
                       <input
                         type="url"
-                        placeholder="https://pay.kirvano.com/seu-checkout"
-                        value={selectedNode.kirvanoOffer.checkoutUrl}
+                        placeholder="https://checkout.seuproduto.com"
+                        value={selectedNode.checkoutOffer.checkoutUrl}
                         onChange={(e) =>
                           handleUpdateNode(selectedNode.id, {
-                            kirvanoOffer: {
-                              ...selectedNode.kirvanoOffer!,
+                            checkoutOffer: {
+                              ...selectedNode.checkoutOffer!,
                               checkoutUrl: e.target.value,
                             },
                           })
@@ -2488,39 +2513,17 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
 
                     <div>
                       <label className="block text-xs font-bold text-gray-300 mb-1">
-                        Texto do Preço ({activeLanguage.toUpperCase()})
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedNode.kirvanoOffer.priceText[activeLanguage] || ''}
-                        onChange={(e) =>
-                          handleUpdateNode(selectedNode.id, {
-                            kirvanoOffer: {
-                              ...selectedNode.kirvanoOffer!,
-                              priceText: {
-                                ...selectedNode.kirvanoOffer!.priceText,
-                                [activeLanguage]: e.target.value,
-                              },
-                            },
-                          })
-                        }
-                        className="w-full px-3.5 py-2.5 bg-black border border-[#222] rounded-xl text-sm text-white focus:outline-none focus:border-[#00FF00]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-300 mb-1">
                         Texto do Botão CTA ({activeLanguage.toUpperCase()})
                       </label>
                       <input
                         type="text"
-                        value={selectedNode.kirvanoOffer.buttonText[activeLanguage] || ''}
+                        value={selectedNode.checkoutOffer.buttonText[activeLanguage] || ''}
                         onChange={(e) =>
                           handleUpdateNode(selectedNode.id, {
-                            kirvanoOffer: {
-                              ...selectedNode.kirvanoOffer!,
+                            checkoutOffer: {
+                              ...selectedNode.checkoutOffer!,
                               buttonText: {
-                                ...selectedNode.kirvanoOffer!.buttonText,
+                                ...selectedNode.checkoutOffer!.buttonText,
                                 [activeLanguage]: e.target.value,
                               },
                             },
@@ -2645,7 +2648,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                     </select>
                     {selectedNode.nextNodeId && (
                       <span className="text-[11px] text-blue-400 mt-1 block">
-                        🔗 Conexão explícita ativa: o fluxo avançará diretamente para {selectedNode.nextNodeId}.
+                        Próxima etapa definida: {selectedNode.nextNodeId}.
                       </span>
                     )}
                   </div>

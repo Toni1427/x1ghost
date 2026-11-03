@@ -33,12 +33,18 @@ const CLERK_PUBLISHABLE_KEY =
   (import.meta.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY as string) ||
   '';
 
-// 1. Authenticated Dashboard Content
-const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false }) => {
-  const { user } = useUser();
+// ============================================
+// DASHBOARD CONTENT - recebe `user` como prop (NÃO chama useUser)
+// ============================================
+type DashboardUser = {
+  id: string;
+  publicMetadata?: Record<string, any> | null;
+} | null;
+
+const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = false }) => {
   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
-  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'reverse' | 'kirvano'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'reverse' | 'checkout'>('chat');
   const [isMobileFrame, setIsMobileFrame] = useState(true);
   const [chatKey, setChatKey] = useState(0);
   const [isServerBlocked, setIsServerBlocked] = useState(false);
@@ -56,26 +62,29 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
     }
   };
 
-  // Check subscription status from Clerk user metadata
-  const subscriptionStatus = user?.publicMetadata?.subscriptionStatus as string | undefined;
-  const isSubscriptionInactive = subscriptionStatus === 'inactive' || isServerBlocked;
+  const clerkUserId = user?.id;
+  const isDevBypass = isDevMode;
 
-  // Load tenant agent config strictly isolated by Clerk user.id
+  // Check subscription status from Clerk user metadata (pulado no dev mode)
+  const subscriptionStatus = user?.publicMetadata?.subscriptionStatus as string | undefined;
+  const isSubscriptionInactive = !isDevBypass && (subscriptionStatus === 'inactive' || isServerBlocked);
+
+  // Load tenant agent config strictly isolated by Clerk user.id (pulado no dev mode)
   useEffect(() => {
-    if (!user?.id) return;
-    const storageKey = `x1_flow_config_${user.id}`;
+    if (isDevBypass || !clerkUserId) return;
+    const storageKey = `x1_flow_config_${clerkUserId}`;
     const cached = localStorage.getItem(storageKey);
     if (cached) {
       try {
         const parsed = JSON.parse(cached);
         if (parsed) setFlow((prev) => ({ ...prev, ...parsed }));
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
 
-    fetch(`/api/agent/config?userId=${user.id}`, {
-      headers: { 'x-user-id': user.id },
+    fetch(`/api/agent/config?userId=${clerkUserId}`, {
+      headers: { 'x-user-id': clerkUserId },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -96,12 +105,12 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
         }
       })
       .catch((err) => console.warn('[App] Error fetching agent config:', err));
-  }, [user?.id]);
+  }, [clerkUserId, isDevBypass]);
 
   const handleUpdateFlow = (updated: FlowConfig) => {
     setFlow(updated);
-    if (user?.id) {
-      const storageKey = `x1_flow_config_${user.id}`;
+    if (clerkUserId && !isDevBypass) {
+      const storageKey = `x1_flow_config_${clerkUserId}`;
       localStorage.setItem(storageKey, JSON.stringify(updated));
     }
   };
@@ -124,10 +133,10 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
 
   return (
     <div className="flex flex-col h-[100dvh] h-[100svh] w-screen overflow-hidden bg-black font-sans text-slate-100">
-      {/* If subscription is inactive/canceled by Kirvano, show blocking modal */}
+      {/* If subscription is inactive/canceled, show blocking modal */}
       {isSubscriptionInactive && (
         <SubscriptionBlockedModal
-          reason="Sua assinatura na Kirvano está inativa, cancelada ou foi reembolsada. Seu acesso aos disparos e IA foi bloqueado."
+          reason="Sua assinatura está inativa, cancelada ou foi reembolsada. Seu acesso aos disparos e IA foi bloqueado."
         />
       )}
 
@@ -162,7 +171,7 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
               }`}
             >
               <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span>Simulador WhatsApp</span>
+              <span>Simulador do Chat X1</span>
             </button>
 
             <button
@@ -211,9 +220,9 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
             </button>
 
             <button
-              onClick={() => setActiveTab('kirvano')}
+              onClick={() => setActiveTab('checkout')}
               className={`whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'kirvano'
+                activeTab === 'checkout'
                   ? 'bg-black text-[#00FF00] border border-[#00FF00]/50 shadow-[0_0_8px_rgba(0,255,0,0.3)] font-bold'
                   : 'text-gray-400 hover:text-white'
               }`}
@@ -298,18 +307,20 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
               </>
             )}
 
-            {/* User Button (Clerk) */}
-            <div className="pl-1 sm:pl-1.5 border-l border-[#222] shrink-0">
-              <UserButton
-                afterSignOutUrl="/"
-                appearance={{
-                  baseTheme: dark,
-                  elements: {
-                    avatarBox: 'w-7 h-7 ring-2 ring-[#00FF00]/60 hover:ring-[#00FF00] transition-all',
-                  },
-                }}
-              />
-            </div>
+            {/* User Button (Clerk) - só renderiza quando há ClerkProvider */}
+            {!isDevMode && (
+              <div className="pl-1 sm:pl-1.5 border-l border-[#222] shrink-0">
+                <UserButton
+                  afterSignOutUrl="/"
+                  appearance={{
+                    baseTheme: dark,
+                    elements: {
+                      avatarBox: 'w-7 h-7 ring-2 ring-[#00FF00]/60 hover:ring-[#00FF00] transition-all',
+                    },
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -334,7 +345,7 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
                 flow={flow}
                 language={language}
                 onLanguageChange={handleLanguageChange}
-                userId={user?.id}
+                userId={clerkUserId}
                 onSubscriptionBlocked={() => setIsServerBlocked(true)}
                 onUpdateFlow={setFlow}
                 onOpenProfileSettings={() => setIsProfileModalOpen(true)}
@@ -350,14 +361,14 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
               onUpdateFlow={handleUpdateFlow}
               activeLanguage={language}
               onLanguageChange={setLanguage}
-              userId={user?.id}
+              userId={clerkUserId}
             />
           </div>
         )}
 
         {activeTab === 'orders' && (
           <div className="w-full h-full">
-            <OrdersPanel userId={user?.id || 'default_seller'} />
+            <OrdersPanel userId={clerkUserId || 'default_seller'} />
           </div>
         )}
 
@@ -366,17 +377,17 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
             <ReverseEngineer
               onImportFlow={handleImportFlow}
               activeLanguage={language}
-              userId={user?.id}
+              userId={clerkUserId}
             />
           </div>
         )}
 
-        {activeTab === 'kirvano' && (
+        {activeTab === 'checkout' && (
           <div className="w-full h-full">
             <KirvanoSettings
               flow={flow}
               onUpdateFlow={setFlow}
-              userId={user?.id}
+              userId={clerkUserId}
             />
           </div>
         )}
@@ -393,9 +404,41 @@ const DashboardContent: React.FC<{ isDevMode?: boolean }> = ({ isDevMode = false
   );
 };
 
-// 2. Main Application with Clerk Protection & Public Route Handling
+// ============================================
+// DEV APP - Sem Clerk, sem useUser, sem API
+// ============================================
+const DevApp: React.FC = () => {
+  const mockUser: DashboardUser = { id: 'dev-user' };
+  return <DashboardContent user={mockUser} isDevMode={true} />;
+};
+
+// Wrapper para Clerk: chama useUser() dentro do ClerkProvider
+const SignedInContent: React.FC = () => {
+  const { user } = useUser();
+  return <DashboardContent user={user ?? null} />;
+};
+
+// ============================================
+// APP PRINCIPAL
+// ============================================
 export const App: React.FC = () => {
+  // 0. Verificação de devPreview ANTES de qualquer lógica do Clerk
   const [devBypass, setDevBypass] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        if (localStorage.getItem('devPreview') === 'true') {
+          setDevBypass(true);
+        }
+      } catch {
+        // localStorage bloqueado ou indisponível
+      }
+    }
+  }, []);
+
+  const isDevPreview =
+    devBypass || (typeof window !== 'undefined' && localStorage.getItem('devPreview') === 'true');
 
   // 1. Check for Public Buyer Route (/c/:slug or /atendimento/:slug)
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
@@ -407,12 +450,21 @@ export const App: React.FC = () => {
     return <PublicChatPage slug={slug} />;
   }
 
+  // Se devPreview ativo, renderiza DevApp diretamente (sem Clerk, sem useUser, sem API)
+  if (isDevPreview) {
+    return <DevApp />;
+  }
+
   // If no Clerk Publishable Key is provided yet in .env, offer Dev Preview or Key guide
   if (!CLERK_PUBLISHABLE_KEY || !CLERK_PUBLISHABLE_KEY.startsWith('pk_')) {
-    if (devBypass) {
-      return <DashboardContent isDevMode={true} />;
-    }
-    return <AuthPage isKeyMissing={true} onBypassDev={() => setDevBypass(true)} />;
+    return <AuthPage isKeyMissing={true} onBypassDev={() => {
+      try {
+        localStorage.setItem('devPreview', 'true');
+      } catch {
+        // ignorar se localStorage indisponível
+      }
+      setDevBypass(true);
+    }} />;
   }
 
   // Production Clerk Authentication
@@ -435,7 +487,7 @@ export const App: React.FC = () => {
         <AuthPage />
       </SignedOut>
       <SignedIn>
-        <DashboardContent />
+        <SignedInContent />
       </SignedIn>
     </ClerkProvider>
   );

@@ -2,6 +2,14 @@ import {
   formatCentsToBrl,
   canTransitionFinancialStatus,
 } from './paymentValidation.js';
+import {
+  persistOrder,
+  loadOrder,
+  listOrdersBySeller,
+  findPendingOrder,
+  appendOrderEvents,
+  listOrderEvents,
+} from './orderRepository.js';
 
 const memoryOrders = new Map();
 const memoryAuditLogs = [];
@@ -351,6 +359,11 @@ export function cancelOrder(params) {
     return { success: false, error: 'Acesso não autorizado.' };
   }
 
+  // Idempotência: gateways podem reenviar o mesmo evento de cancelamento.
+  if (order.financialStatus === 'cancelled') {
+    return { success: true, order };
+  }
+
   order.financialStatus = 'cancelled';
   if (order.deliveryStatus === 'delivered') {
     order.deliveryStatus = 'revoked';
@@ -372,9 +385,196 @@ export function cancelOrder(params) {
   return { success: true, order };
 }
 
+export function refundOrder(params) {
+  const allOrders = getPersistedOrders();
+  const order = allOrders.find((o) => o.id === params.orderId || o.publicId === params.orderId);
+
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+  if (params.sellerId && order.sellerId !== params.sellerId) {
+    return { success: false, error: 'Acesso não autorizado.' };
+  }
+  if (order.financialStatus === 'refunded') {
+    return { success: true, order };
+  }
+  if (!canTransitionFinancialStatus(order.financialStatus, 'refunded')) {
+    return {
+      success: false,
+      error: `Transição inválida de ${order.financialStatus} para refunded.`,
+    };
+  }
+
+  order.financialStatus = 'refunded';
+  order.deliveryStatus = 'revoked';
+  order.refundedAt = new Date().toISOString();
+  order.updatedAt = new Date().toISOString();
+
+  savePersistedOrders(allOrders);
+
+  appendAuditLog({
+    id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    orderId: order.id,
+    sellerId: order.sellerId,
+    action: 'order_refunded',
+    actor: params.actor || 'webhook',
+    details: { reason: params.reason },
+    timestamp: order.refundedAt,
+  });
+
+  return { success: true, order };
+}
+
 export function getAuditLogsForOrder(orderId) {
   const logs = getPersistedAuditLogs();
   return logs.filter((l) => l.orderId === orderId);
+}
+
+// ---------------------------------------------------------------------------
+// Camada assíncrona durável (Pacote 2)
+// A API usa estas funções para que pedidos sobrevivam a cold starts e a
+// diferentes lambdas na Vercel. Os testes/consumidores legados continuam
+// podendo usar as funções síncronas acima.
+// ---------------------------------------------------------------------------
+
+function registerOrderInMemory(order) {
+  if (!order?.id) return;
+  memoryOrders.set(order.id, order);
+}
+
+async function persistNewAuditLogs(orderId, beforeIds) {
+  const fresh = getAuditLogsForOrder(orderId).filter((log) => !beforeIds.has(log.id));
+  if (fresh.length > 0) {
+    await appendOrderEvents(fresh);
+  }
+  return fresh;
+}
+
+function auditIdSet(orderId) {
+  return new Set(getAuditLogsForOrder(orderId).map((log) => log.id));
+}
+
+export async function createOrderAsync(params) {
+  const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+
+  // Idempotência entre lambdas: procura antes no backend durável.
+  const durableExisting = await findPendingOrder({
+    slug: params.slug,
+    buyerSessionId: params.buyerSessionId,
+    productName: params.productName,
+    sinceIso: fifteenMinutesAgo,
+  });
+
+  if (durableExisting) {
+    registerOrderInMemory(durableExisting);
+    if (durableExisting.method !== params.method) {
+      durableExisting.method = params.method;
+      durableExisting.updatedAt = new Date().toISOString();
+      await persistOrder(durableExisting);
+    }
+    return durableExisting;
+  }
+
+  const before = new Set();
+  const order = createOrder(params);
+  await persistOrder(order);
+  await persistNewAuditLogs(order.id, before);
+  return order;
+}
+
+export async function getOrderByIdAsync(ref) {
+  // Backend durável é a fonte de verdade quando configurado.
+  const remote = await loadOrder(ref);
+  if (remote.order) {
+    registerOrderInMemory(remote.order);
+    return remote.order;
+  }
+  return getOrderById(ref);
+}
+
+export async function getOrdersBySellerAsync(sellerId) {
+  const remote = await listOrdersBySeller(sellerId);
+  if (remote.orders && remote.orders.length > 0) {
+    remote.orders.forEach(registerOrderInMemory);
+    return remote.orders.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  return getOrdersBySeller(sellerId);
+}
+
+export async function attachProofToOrderAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = attachProofToOrder({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function confirmOrderManualAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = confirmOrderManual({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function reprocessDeliveryAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = reprocessDelivery({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function cancelOrderAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = cancelOrder({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function refundOrderAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = refundOrder({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function getAuditLogsForOrderAsync(orderId) {
+  const durable = await listOrderEvents(orderId);
+  const local = getAuditLogsForOrder(orderId);
+
+  const byId = new Map();
+  for (const log of [...durable, ...local]) {
+    if (log?.id) byId.set(log.id, log);
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    String(a.timestamp).localeCompare(String(b.timestamp))
+  );
 }
 
 export function clearOrderStoreForTesting() {

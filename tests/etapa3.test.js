@@ -41,10 +41,10 @@ function createMockFlow() {
         type: 'checkout',
         advanceRule: 'end',
         content: { pt: 'Acesse o checkout abaixo:', en: 'Access checkout below:', es: 'Accede al checkout:' },
-        kirvanoOffer: {
-          checkoutUrl: 'https://pay.kirvano.com/oferta-vip',
-          priceText: { pt: 'R$ 97,00', en: '$19.90', es: '$19.90' },
+        checkoutOffer: {
+          checkoutUrl: 'https://checkout.seuproduto.com/oferta-vip',
           buttonText: { pt: 'Comprar Agora', en: 'Buy Now', es: 'Comprar Ahora' },
+          openInModal: true,
         },
       },
     },
@@ -119,7 +119,7 @@ test('3. Validação Rigorosa de Link de Pagamento no Checkout', () => {
   const flow = createMockFlow();
 
   // 3.1 Link ausente em checkout habilitado
-  flow.nodes.node_3.kirvanoOffer.checkoutUrl = '';
+  flow.nodes.node_3.checkoutOffer.checkoutUrl = '';
   const emptyCheckoutRes = validateFunnel(flow, 'pt');
   assert.strictEqual(emptyCheckoutRes.isValid, false);
   assert.strictEqual(
@@ -128,7 +128,7 @@ test('3. Validação Rigorosa de Link de Pagamento no Checkout', () => {
   );
 
   // 3.2 Link com esquema inseguro
-  flow.nodes.node_3.kirvanoOffer.checkoutUrl = 'javascript:alert(1)';
+  flow.nodes.node_3.checkoutOffer.checkoutUrl = 'javascript:alert(1)';
   const badCheckoutRes = validateFunnel(flow, 'pt');
   assert.strictEqual(badCheckoutRes.isValid, false);
   assert.strictEqual(
@@ -150,7 +150,7 @@ test('4. Reordenação Acessível e Preservação de IDs', () => {
   // Garante que todo o conteúdo e IDs foram preservados intactos
   assert.strictEqual(reordered.node_1.content.pt, 'Olá! Bem-vindo.');
   assert.strictEqual(reordered.node_2.uploadedAudioUrl, 'https://blob.vercel-storage.com/audio1.mp3');
-  assert.strictEqual(reordered.node_3.kirvanoOffer.checkoutUrl, 'https://pay.kirvano.com/oferta-vip');
+  assert.strictEqual(reordered.node_3.checkoutOffer.checkoutUrl, 'https://checkout.seuproduto.com/oferta-vip');
 });
 
 test('5. Duplicação de Etapa com ID Único', () => {

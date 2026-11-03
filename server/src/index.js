@@ -60,7 +60,8 @@ app.all('/api/payment/:action', (req, res) => {
 });
 app.all('/api/payment', (req, res) => paymentHandler(req, res));
 
-// File Upload endpoint for PDFs and Avatars (Exclusively Vercel Blob)
+// File Upload endpoint for PDFs and Avatars (Vercel Blob with local disk fallback)
+
 app.post('/api/upload', async (req, res) => {
   try {
     const { filename, base64, contentType = 'application/octet-stream', size } = req.body || {};
@@ -88,22 +89,43 @@ app.post('/api/upload', async (req, res) => {
       access: 'public',
       contentType: contentType || (isImage ? 'image/png' : isAudio ? 'audio/mpeg' : 'application/pdf'),
     };
+
     if (token) {
       putOptions.token = token;
+      const blob = await put(pathname, buffer, putOptions);
+      console.log(`[Vercel Blob Upload] Sucesso: ${blob.url}`);
+      return res.json({
+        success: true,
+        url: blob.url,
+        downloadUrl: blob.downloadUrl || blob.url,
+        pathname: blob.pathname,
+        filename: cleanFilename,
+        size: buffer.length,
+        provider: 'vercel-blob',
+        type: isImage ? 'image' : isAudio ? 'audio' : 'pdf',
+      });
     }
 
-    const blob = await put(pathname, buffer, putOptions);
+    // Fallback para desenvolvimento local sem BLOB_READ_WRITE_TOKEN.
+    // Salva no disco público e serve via /uploads (express.static já configurado).
+    const fs = await import('fs');
+    const uploadDir = path.join(process.cwd(), 'public', 'uploads', folder);
+    fs.mkdirSync(uploadDir, { recursive: true });
+    const diskPath = path.join(uploadDir, cleanFilename);
+    fs.writeFileSync(diskPath, buffer);
+    const localUrl = `/uploads/${folder}/${cleanFilename}`;
+    console.log(`[Upload] Sucesso (disco local): ${localUrl}`);
 
-    console.log(`[Vercel Blob Upload] Sucesso: ${blob.url}`);
     return res.json({
       success: true,
-      url: blob.url,
-      downloadUrl: blob.downloadUrl || blob.url,
-      pathname: blob.pathname,
+      url: localUrl,
+      downloadUrl: localUrl,
+      pathname: localUrl,
       filename: cleanFilename,
       size: buffer.length,
-      provider: 'vercel-blob',
+      provider: 'disk-local',
       type: isImage ? 'image' : isAudio ? 'audio' : 'pdf',
+      warning: 'Arquivo armazenado apenas em disco local (desenvolvimento). Configure BLOB_READ_WRITE_TOKEN para persistência durável na Vercel.',
     });
   } catch (err) {
     console.error('[Upload Error]:', err);

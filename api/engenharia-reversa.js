@@ -21,36 +21,63 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.GOOGLE_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: 'GOOGLE_API_KEY is not configured in server environment' });
+    return res.status(500).json({ error: 'GOOGLE_API_KEY não configurado no ambiente do servidor.' });
   }
 
   try {
     const { url, rawContent, targetLanguage = 'pt', userId } = req.body || {};
 
     if (!url && !rawContent) {
-      return res.status(400).json({ error: 'Informe a URL do site concorrente ou cole o conteúdo da página.' });
+      return res.status(400).json({
+        error: 'Informe a URL do site concorrente ou cole o conteúdo da página.',
+      });
     }
 
+    // O vendedor colou copy direta: usar como está.
+    // O vendedor colou URL: tentar scraping real da página concorrente.
     let siteText = rawContent || '';
 
-    // If URL is provided and rawContent is empty, scrape the competitor URL
     if (url && !siteText) {
       try {
         const response = await fetch(url, {
           headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml',
           },
         });
+
+        if (!response.ok) {
+          console.warn(`Scrape HTTP ${response.status} para ${url}`);
+        }
+
         const html = await response.text();
         siteText = html
           .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
           .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
           .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
           .substring(0, 16000);
+
+        if (!siteText || siteText.length < 200) {
+          throw new Error(`Página retornou pouco conteúdo extraído (${siteText.length} chars).`);
+        }
       } catch (fetchErr) {
-        console.warn('Failed to scrape competitor URL directly:', fetchErr.message);
-        siteText = `Website URL: ${url}`;
+        console.warn('Falha ao fazer scraping da URL do concorrente:', fetchErr.message);
+        // Se houver URL mas scrape falhou e não há copy colada, não inventa conteúdo.
+        return res.status(422).json({
+          error:
+            'Não foi possível acessar a URL informada (site bloqueou o acesso ou está fora do ar). Cole o conteúdo/copy da página diretamente no campo abaixo e tente novamente.',
+        });
       }
+    }
+
+    if (!siteText || siteText.length < 100) {
+      return res.status(400).json({
+        error: 'Conteúdo insuficiente para análise. Cole mais texto da página de vendas ou verifique a URL.',
+      });
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
@@ -67,10 +94,10 @@ SUA MISSÃO:
 1. EXTRAÇÃO: Extraia o Gancho Principal (Headline), o Lead (Abertura), a Oferta Irresistível e a Chamada para Ação (CTA).
 2. OTIMIZAÇÃO: Não apenas copie, mas MELHORE a copy aplicando os frameworks AIDA (Atenção, Interesse, Desejo, Ação) e PAS (Problema, Agitação, Solução).
 3. ESTRUTURA DO FUNIL PARA WHATSAPP: Gere uma sequência conversacional completa de 6 etapas:
-   - step_1: Áudio de Saudação (Voz Kore Feminina Humanizada, tom acolhedor e magnético)
+   - step_1: Áudio de Saudação (áudio enviado pelo vendedor via "Adicionar áudio", tom acolhedor e magnético)
    - step_2: Pergunta de Qualificação com 2 opções de resposta rápida
    - step_3: Validação da dor e Quebra de Objeção com alta empatia
-   - step_4: Áudio de Apresentação da Oferta (Voz Kore, destacando garantia e transformação)
+   - step_4: Áudio de Apresentação da Oferta (áudio enviado pelo vendedor via "Adicionar áudio", destacando garantia e transformação)
    - step_5: Imagem de Prova Social e Resultados
    - step_6: Etapa de Checkout com Link Seguro e Garantia de 7 dias
 4. Todas as mensagens devem conter traduções completas nos 3 idiomas ("pt", "en", "es").
@@ -93,7 +120,7 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
     "name": "Funil Alta Conversão - Engenharia Reversa",
     "mode": "funnel",
     "attendant": {
-      "name": "Dra. Carolina Mendes",
+      "name": "Atendente X1 Ghost",
       "avatarUrl": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=300&auto=format&fit=crop",
       "verifiedBadge": true,
       "isBusinessAccount": true,
@@ -106,13 +133,6 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
         "type": "audio",
         "delayBeforeMs": 1500,
         "audioDurationSeconds": 14,
-        "voiceId": "Kore",
-        "voiceName": "Kore - Feminina Humanizada",
-        "voiceType": "kore",
-        "tipo_voz": "kore",
-        "languageCode": "pt-BR",
-        "speakingRate": 1.0,
-        "pitch": 0,
         "content": {
           "pt": "copy do áudio 1 em português",
           "en": "copy of audio 1 in english",
@@ -158,13 +178,6 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
         "type": "audio",
         "delayBeforeMs": 2200,
         "audioDurationSeconds": 20,
-        "voiceId": "Kore",
-        "voiceName": "Kore - Feminina Humanizada",
-        "voiceType": "kore",
-        "tipo_voz": "kore",
-        "languageCode": "pt-BR",
-        "speakingRate": 1.0,
-        "pitch": 0,
         "content": {
           "pt": "copy do áudio da oferta",
           "en": "offer audio copy",
@@ -193,13 +206,8 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
           "en": "final offer copy with 7-day guarantee",
           "es": "texto de la oferta final con garantía de 7 días"
         },
-        "kirvanoOffer": {
-          "checkoutUrl": "https://pay.kirvano.com/seu-checkout-aqui",
-          "priceText": {
-            "pt": "R$ 47,00 (ou PIX)",
-            "en": "$27.00",
-            "es": "$27.00"
-          },
+        "checkoutOffer": {
+          "checkoutUrl": "https://checkout.seuproduto.com",
           "buttonText": {
             "pt": "GARANTIR MINHA VAGA COM DESCONTO",
             "en": "SECURE MY SPOT NOW",
@@ -232,35 +240,25 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
         if (generatedJson) break;
       } catch (err) {
         lastError = err;
-        console.warn(`Model ${modelName} reverse engineering failed:`, err.message);
+        console.warn(`Modelo ${modelName} falhou na engenharia reversa:`, err.message);
       }
     }
 
     if (!generatedJson) {
-      throw lastError || new Error('Não foi possível gerar a engenharia reversa do funil');
+      throw lastError || new Error('Não foi possível gerar a engenharia reversa do funil.');
     }
 
-    // Standardize audio settings to Kore 1.0 natural rate
-    if (generatedJson?.flow?.nodes) {
-      Object.keys(generatedJson.flow.nodes).forEach((key) => {
-        const node = generatedJson.flow.nodes[key];
-        if (node && node.type === 'audio') {
-          node.voiceId = 'Kore';
-          node.voiceName = 'Kore - Feminina Humanizada';
-          node.voiceType = 'kore';
-          node.tipo_voz = 'kore';
-          node.audioSource = 'ai';
-          node.audio_type = 'ai';
-          node.languageCode = 'pt-BR';
-          node.speakingRate = 1.0;
-          node.pitch = 0;
-        }
-      });
-    }
+    // Garantir estrutura mínima antes de retornar.
+    if (!generatedJson.flow) generatedJson.flow = { id: 'flow_reverse_engineered', nodes: {} };
+    if (!generatedJson.analysis) generatedJson.analysis = {};
 
-    // Persist to Supabase engenharia_reversa table if env exists
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+    // Persistir no Supabase se estiver configurado.
+    const supabaseUrl =
+      process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY;
     if (supabaseUrl && supabaseKey && userId) {
       try {
         const { createClient } = await import('@supabase/supabase-js');
@@ -273,11 +271,11 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
           created_at: new Date().toISOString(),
         });
       } catch (supaErr) {
-        console.warn('[ReverseEngineer] Supabase save warning:', supaErr.message);
+        console.warn('[ReverseEngineer] Aviso ao salvar no Supabase:', supaErr.message);
       }
     }
 
-    // Persist to Clerk user metadata if userId is present
+    // Sincronizar com Clerk user metadata se houver segredo.
     const clerkSecret = process.env.CLERK_SECRET_KEY;
     if (userId && clerkSecret) {
       try {
@@ -306,14 +304,16 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
           });
         }
       } catch (clerkErr) {
-        console.warn('[ReverseEngineer] Failed to sync to Clerk:', clerkErr.message);
+        console.warn('[ReverseEngineer] Falha ao sincronizar com Clerk:', clerkErr.message);
       }
     }
 
     return res.status(200).json(generatedJson);
   } catch (error) {
     console.error('[API /api/engenharia-reversa Error]:', error);
-    return res.status(500).json({ error: error.message || 'Internal server error' });
+    // Sempre retornar JSON válido para o frontend não quebrar com "Unexpected end of input".
+    return res.status(500).json({
+      error: error.message || 'Falha interna ao processar engenharia reversa.',
+    });
   }
 }
-
