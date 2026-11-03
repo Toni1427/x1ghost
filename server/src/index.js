@@ -19,6 +19,7 @@ import {
 } from './agentRepository.js';
 import funnelTranslateHandler from '../../api/funnel/translate.js';
 import funnelPublishHandler from '../../api/funnel/publish.js';
+import { validateUrlForScrape, safeFetch } from './urlSecurity.js';
 import publicChatHandler from '../../api/public/chat.js';
 import paymentHandler from '../../api/payment.js';
 
@@ -510,7 +511,7 @@ REGRA ESTRITA:
   }
 });
 
-// 2. Reverse Engineering of Websites / Funnels (gemini-2.5-pro / gemini-3.8-flash / AIDA & PAS)
+// 2. Reverse Engineering of Websites / Funnels (protecao SSRF + Gemini)
 app.post(['/api/engenharia-reversa', '/api/reverse-engineer'], async (req, res) => {
   if (!genAI) {
     return res.status(500).json({ error: 'GOOGLE_API_KEY not configured in .env' });
@@ -524,18 +525,37 @@ app.post(['/api/engenharia-reversa', '/api/reverse-engineer'], async (req, res) 
 
     let siteText = rawContent || '';
     if (url && !siteText) {
+      const validation = validateUrlForScrape(url);
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.reason || 'URL inválida.' });
+      }
+
       try {
-        const response = await fetch(url, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          },
+        const result = await safeFetch(validation.url, {
+          timeoutMs: 15_000,
+          maxBytes: 2_000_000,
         });
-        const html = await response.text();
-        siteText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+
+        siteText = result.html
+          .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
           .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-          .substring(0, 15000);
+          .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .substring(0, 12000);
+
+        if (!siteText || siteText.length < 200) {
+          return res.status(422).json({
+            error: 'Não foi possível extrair conteúdo suficiente da página informada.',
+          });
+        }
       } catch (fetchErr) {
-        siteText = `Website URL: ${url}`;
+        console.warn('Falha ao fazer scraping da URL do concorrente:', fetchErr.message);
+        return res.status(422).json({
+          error: 'Não foi possível acessar a URL informada. Cole o conteúdo da página diretamente.',
+          details: fetchErr.message,
+        });
       }
     }
 
@@ -547,13 +567,14 @@ Analise o seguinte conteúdo/site de infoproduto e faça a engenharia reversa co
 
 CONTEÚDO DO SITE:
 """
-${siteText.substring(0, 8000)}
+${siteText.substring(0, 10000)}
 """
 
 SUA TAREFA:
 1. Extraia o Gancho Principal (Headline/Promessa), Dores do Público, Objeções e Detalhes da Oferta.
 2. Crie uma sequência de funil para WhatsApp com 5 a 6 etapas (Áudio de Saudação, Pergunta de Qualificação com 2 opções, Validação e Quebra de Objeção, Áudio da Oferta, Imagem de Prova Social, e Etapa de Checkout).
 3. Todas as mensagens devem estar traduzidas nos 3 idiomas: "pt", "en", "es".
+4. O link de checkout deve ser genérico (qualquer gateway).
 
 Responda OBRIGATORIAMENTE em formato JSON válido com a seguinte estrutura:
 {
