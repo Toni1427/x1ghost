@@ -31,19 +31,7 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
     setError(null);
 
     try {
-      let response = await fetch('/api/engenharia-reversa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: url.trim(),
-          rawContent: rawText.trim(),
-          targetLanguage: activeLanguage,
-          userId,
-        }),
-      });
-
-      if (!response.ok && response.status === 404) {
-        response = await fetch('/api/reverse-engineer', {
+        let response = await fetch('/api/reverse-engineer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -53,15 +41,32 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
             userId,
           }),
         });
-      }
 
-      const data = await response.json();
+        const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Erro ao processar engenharia reversa com o Gemini.');
-      }
+        if (!response.ok) {
+          // Erros específicos de segurança/conteúdo -> mensagem clara ao vendedor.
+          if (data.code === 'SSRF_BLOCKED') {
+            throw new Error(
+              'URL bloqueada por segurança: não é possível acessar endereços internos ou locais (proteção SSRF).'
+            );
+          }
+          if (data.code === 'FETCH_TIMEOUT') {
+            throw new Error('O site demorou demais para responder. Tente novamente ou cole o texto da página.');
+          }
+          if (data.code === 'INSUFFICIENT_CONTENT') {
+            throw new Error(data.error || 'A página não teve conteúdo suficiente para análise.');
+          }
+          if (data.code === 'FETCH_FAILED') {
+            throw new Error(
+              data.error ||
+                'Não foi possível acessar a URL informada. Cole o conteúdo da página diretamente e tente novamente.'
+            );
+          }
+          throw new Error(data.error || 'Erro ao processar engenharia reversa com o Gemini.');
+        }
 
-      setResult(data);
+        setResult(data);
 
       // Save to Supabase funnels & engenharia_reversa tables
       if (userId && data.flow) {
@@ -91,88 +96,17 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
     }
   };
 
-  const [isApplyingWithTts, setIsApplyingWithTts] = useState(false);
-  const [applyStatusText, setApplyStatusText] = useState('');
-
   const handleApply = async () => {
     if (!result?.flow) return;
 
-    setIsApplyingWithTts(true);
-    setApplyStatusText('Gerando áudios dos nós com Voz Kore (Feminina)...');
-
     try {
-      const updatedFlow = JSON.parse(JSON.stringify(result.flow));
-      const nodes = updatedFlow.nodes || {};
-
-      for (const nodeId of Object.keys(nodes)) {
-        const node = nodes[nodeId];
-        if (node && node.type === 'audio') {
-          // Preserve previously chosen voice type if present, default to 'kore'
-          const voiceType = node.voiceType || node.tipo_voz || 'kore';
-          const isMasculine = voiceType === 'masculina';
-          const voiceId = isMasculine ? 'Puck' : 'Kore';
-          const voiceName = isMasculine ? 'Masculina - Voz Grave Humanizada' : 'Kore - Feminina Humanizada';
-
-          node.voiceType = voiceType;
-          node.tipo_voz = voiceType;
-          node.voiceId = voiceId;
-          node.voiceName = voiceName;
-
-          if (voiceType === 'upload' && (node.uploadedAudioUrl || node.url_audio_upload)) {
-            continue; // Keep uploaded audio file
-          }
-
-          const textToSpeak = node.content?.pt || node.content?.[activeLanguage] || '';
-          if (textToSpeak && textToSpeak.trim()) {
-            setApplyStatusText(`Sintetizando áudio [${nodeId}] com ${voiceName}...`);
-            try {
-              const res = await fetch('/api/tts/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  text: textToSpeak.trim(),
-                  language: 'pt-BR',
-                  nodeId: node.id,
-                  voiceId,
-                  voiceType,
-                  speakingRate: 1.0,
-                  pitch: 0,
-                }),
-              });
-              const ttsData = await res.json();
-              if (ttsData.audioUrl) {
-                node.mediaUrl = ttsData.audioUrl;
-                node.mediaUrls = {
-                  pt: ttsData.audioUrl,
-                  ...(node.mediaUrls || {}),
-                };
-                node.audioDurationSeconds = ttsData.durationSeconds || node.audioDurationSeconds || 15;
-                node.audioDurations = {
-                  pt: ttsData.durationSeconds || 15,
-                  ...(node.audioDurations || {}),
-                };
-                node.voiceId = voiceId;
-                node.voiceName = voiceName;
-                node.voiceType = voiceType;
-                node.tipo_voz = voiceType;
-                node.languageCode = 'pt-BR';
-                node.speakingRate = 1.0;
-                node.pitch = 0;
-              }
-            } catch (ttsErr) {
-              console.warn(`[ReverseEngineer] Failed to pre-generate TTS for node ${nodeId}:`, ttsErr);
-            }
-          }
-        }
-      }
-
-      onImportFlow(updatedFlow);
+      onImportFlow(result.flow);
 
       if (userId) {
         try {
           await supabase.from('funnels').upsert({
             user_id: userId,
-            flow: updatedFlow,
+            flow: result.flow,
             analysis: result.analysis,
             updated_at: new Date().toISOString(),
           });
@@ -181,13 +115,9 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
         }
       }
 
-      alert('🎉 Funil importado com sucesso! Áudios configurados e prontos para ouvir no Simulador WhatsApp.');
+      alert('🎉 Funil importado com sucesso! Configure os áudios externos no Simulador WhatsApp.');
     } catch (err: any) {
       console.error(err);
-      onImportFlow(result.flow);
-    } finally {
-      setIsApplyingWithTts(false);
-      setApplyStatusText('');
     }
   };
 
@@ -278,20 +208,10 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
               </div>
               <button
                 onClick={handleApply}
-                disabled={isApplyingWithTts}
-                className="bg-[#00FF00] hover:bg-[#1aff1a] active:scale-[0.98] text-black font-black py-2.5 px-4 rounded-xl shadow-neon transition-all flex items-center gap-2 text-xs uppercase tracking-wider disabled:opacity-60"
+                className="bg-[#00FF00] hover:bg-[#1aff1a] active:scale-[0.98] text-black font-black py-2.5 px-4 rounded-xl shadow-neon transition-all flex items-center gap-2 text-xs uppercase tracking-wider"
               >
-                {isApplyingWithTts ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>{applyStatusText || 'Gerando Áudios Kore...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Importar Funil para o Chat</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                <span>Importar Funil para o Chat</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
 
@@ -329,7 +249,7 @@ export const ReverseEngineer: React.FC<ReverseEngineerProps> = ({
                   Oferta & Preço Estimado
                 </span>
                 <p className="text-xs text-[#00FF00] font-black leading-relaxed">
-                  {result.analysis?.estimatedPrice} (Kirvano Checkout)
+                  {result.analysis?.estimatedPrice} (Checkout)
                 </p>
               </div>
             </div>

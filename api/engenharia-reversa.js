@@ -1,4 +1,8 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import {
+  validateUrlForScrape,
+  safeFetch,
+} from '../server/src/urlSecurity.js';
 
 const CLERK_API_BASE = 'https://api.clerk.com/v1';
 
@@ -34,42 +38,70 @@ export default async function handler(req, res) {
     }
 
     // O vendedor colou copy direta: usar como está.
-    // O vendedor colou URL: tentar scraping real da página concorrente.
+    // O vendedor colou URL: tentar scraping real da página concorrente com proteção SSRF.
     let siteText = rawContent || '';
+    let scrapeInfo = null;
 
     if (url && !siteText) {
+      const validation = validateUrlForScrape(url);
+      if (!validation.valid) {
+        return res.status(400).json({
+          error: validation.reason || 'URL inválida para scraping.',
+          code: validation.reason?.includes('SSRF') ? 'SSRF_BLOCKED' : 'INVALID_URL',
+        });
+      }
+
       try {
-        const response = await fetch(url, {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            Accept: 'text/html,application/xhtml+xml',
-          },
+        const result = await safeFetch(validation.url, {
+          timeoutMs: 15_000,
+          maxBytes: 2_000_000,
         });
 
-        if (!response.ok) {
-          console.warn(`Scrape HTTP ${response.status} para ${url}`);
-        }
-
-        const html = await response.text();
-        siteText = html
+        siteText = result.html
           .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
           .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
           .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, '')
           .replace(/<[^>]*>/g, ' ')
           .replace(/\s+/g, ' ')
           .trim()
-          .substring(0, 16000);
+          .substring(0, 12000);
+
+        scrapeInfo = {
+          url: result.url,
+          status: result.status,
+          sizeBytes: result.sizeBytes,
+          contentType: result.contentType,
+        };
 
         if (!siteText || siteText.length < 200) {
-          throw new Error(`Página retornou pouco conteúdo extraído (${siteText.length} chars).`);
+          return res.status(422).json({
+            error:
+              'Não foi possível extrair conteúdo suficiente da página informada. Verifique se a URL está acessível ou cole o texto da página de vendas diretamente.',
+            code: 'INSUFFICIENT_CONTENT',
+          });
         }
       } catch (fetchErr) {
         console.warn('Falha ao fazer scraping da URL do concorrente:', fetchErr.message);
-        // Se houver URL mas scrape falhou e não há copy colada, não inventa conteúdo.
+
+        if (fetchErr.code === 'SSRF_BLOCKED' || fetchErr.code === 'INVALID_URL') {
+          return res.status(400).json({
+            error: fetchErr.message,
+            code: fetchErr.code,
+          });
+        }
+
+        if (fetchErr.code === 'FETCH_TIMEOUT') {
+          return res.status(504).json({
+            error: fetchErr.message,
+            code: 'FETCH_TIMEOUT',
+          });
+        }
+
         return res.status(422).json({
           error:
-            'Não foi possível acessar a URL informada (site bloqueou o acesso ou está fora do ar). Cole o conteúdo/copy da página diretamente no campo abaixo e tente novamente.',
+            'Não foi possível acessar a URL informada (site bloqueou o acesso, está fora do ar ou exige autenticação). Cole o conteúdo/copy da página diretamente no campo abaixo e tente novamente.',
+          code: 'FETCH_FAILED',
+          details: fetchErr.message,
         });
       }
     }
@@ -306,6 +338,11 @@ Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com 
       } catch (clerkErr) {
         console.warn('[ReverseEngineer] Falha ao sincronizar com Clerk:', clerkErr.message);
       }
+    }
+
+    // Incluir info do scraping (útil para o vendedor saber de onde veio).
+    if (scrapeInfo) {
+      generatedJson.scrapeInfo = scrapeInfo;
     }
 
     return res.status(200).json(generatedJson);
