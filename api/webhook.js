@@ -29,7 +29,7 @@ export default async function handler(req, res) {
 
     let syncResult = null;
 
-    // 1. APROVAÇÃO DE COMPRA (LIBERAR ACESSO NO CLERK) - Kiwify, Hotmart, Eduzz, Kirvano, etc.
+    // 1. APROVAÇÃO DE COMPRA (LIBERAR ACESSO NO CLERK) - qualquer gateway de pagamento
     const isApproved =
       eventType === 'purchase_approved' ||
       eventType === 'compra_aprovada' ||

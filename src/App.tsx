@@ -7,7 +7,7 @@ import { detectLanguage, getClerkLocalization } from './lib/i18n';
 import { ChatContainer } from './components/chat/ChatContainer';
 import { PublicChatPage } from './components/chat/PublicChatPage';
 import { FlowBuilder } from './components/admin/FlowBuilder';
-import { KirvanoSettings } from './components/admin/KirvanoSettings';
+import { CheckoutSettings } from './components/admin/CheckoutSettings';
 import { OrdersPanel } from './components/admin/OrdersPanel';
 import { ReverseEngineer } from './components/admin/ReverseEngineer';
 import { AuthPage } from './components/auth/AuthPage';
@@ -384,7 +384,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
         {activeTab === 'checkout' && (
           <div className="w-full h-full">
-            <KirvanoSettings
+            <CheckoutSettings
               flow={flow}
               onUpdateFlow={setFlow}
               userId={clerkUserId}

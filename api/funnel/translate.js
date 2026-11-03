@@ -73,7 +73,7 @@ export default async function handler(req, res) {
     for (const [nodeId, node] of Object.entries(nodes)) {
       const contentText = node.content?.[sourceLang];
       const textAlt = node.textAlternative?.[sourceLang];
-      const btnText = node.kirvanoOffer?.buttonText?.[sourceLang];
+      const btnText = node.checkoutOffer?.buttonText?.[sourceLang];
 
       if (contentText && contentText.trim()) {
         itemsToTranslate[`${nodeId}__content`] = contentText.trim();
@@ -170,11 +170,11 @@ ${JSON.stringify(itemsToTranslate, null, 2)}`;
         node.textAlternative[targetLang] = translatedMap[`${nodeId}__textAlt`];
       }
       if (translatedMap[`${nodeId}__btnText`]) {
-        if (node.kirvanoOffer) {
-          if (!node.kirvanoOffer.buttonText) {
-            node.kirvanoOffer.buttonText = { pt: '', en: '', es: '' };
+        if (node.checkoutOffer) {
+          if (!node.checkoutOffer.buttonText) {
+            node.checkoutOffer.buttonText = { pt: '', en: '', es: '' };
           }
-          node.kirvanoOffer.buttonText[targetLang] = translatedMap[`${nodeId}__btnText`];
+          node.checkoutOffer.buttonText[targetLang] = translatedMap[`${nodeId}__btnText`];
         }
       }
     }

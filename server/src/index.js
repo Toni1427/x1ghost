@@ -652,13 +652,8 @@ Responda OBRIGATORIAMENTE em formato JSON válido com a seguinte estrutura:
           "en": "final offer with guarantee",
           "es": "oferta final con garantía"
         },
-        "kirvanoOffer": {
-          "checkoutUrl": "https://pay.kirvano.com",
-          "priceText": {
-            "pt": "R$ 47,00 (ou PIX)",
-            "en": "$27.00",
-            "es": "$27.00"
-          },
+        "checkoutOffer": {
+          "checkoutUrl": "https://checkout.seuproduto.com",
           "buttonText": {
             "pt": "GARANTIR ACESSO IMEDIATO",
             "en": "GET INSTANT ACCESS",
