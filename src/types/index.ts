@@ -58,6 +58,11 @@ export interface FlowNode {
   uploadedAudioName?: string;
   url_audio_upload?: string;
   audio_url?: string;
+
+  // Imagem real enviada pelo vendedor (sem geração de imagem IA)
+  uploadedImageUrl?: string;
+  uploadedImageName?: string;
+
   textAlternative?: LocalizedContent; // Legenda ou alternativa em texto
   fallbackPolicy?: FallbackAudioPolicy; // Política para ausência de áudio
 
@@ -78,9 +83,8 @@ export interface FlowNode {
   inputKey?: 'name' | 'email' | 'phone' | 'custom';
 
   // Checkout / Pagamento
-  kirvanoOffer?: {
+  checkoutOffer?: {
     checkoutUrl: string;
-    priceText: LocalizedContent;
     buttonText: LocalizedContent;
     openInModal?: boolean;
   };
@@ -174,7 +178,7 @@ export interface FlowConfig {
   funnel_validation_status?: 'valid' | 'has_warnings' | 'has_errors';
   metaPixelId?: string;
   tiktokPixelId?: string;
-  kirvanoWebhookUrl?: string;
+  checkoutWebhookUrl?: string;
   public_slug?: string; // Slug público do atendimento (ex: /c/meu-produto)
   published_status?: 'active' | 'paused' | 'unpublished'; // Status do link público
   payment_config?: PaymentConfig; // Configuração unificada de pagamentos e entrega (Etapa 5)
@@ -289,9 +293,11 @@ export interface ExternalLinkConfig {
 
 export interface IntegratedProviderConfig {
   enabled: boolean;
-  provider: 'mercadopago' | 'asaas' | 'stripe' | 'pending';
+  provider: 'mercadopago' | 'asaas' | 'stripe' | 'generic' | 'pending';
   status: 'not_configured' | 'pending_credentials' | 'sandbox' | 'production' | 'error';
   environment?: 'sandbox' | 'production';
+  webhookUrl?: string;
+  autoPdfDelivery?: boolean;
 }
 
 export interface DeliveryConfig {

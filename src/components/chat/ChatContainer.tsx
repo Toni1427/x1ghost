@@ -4,7 +4,7 @@ import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChoiceButtons } from './ChoiceButtons';
 import { AudioRecorder } from './AudioRecorder';
-import { KirvanoCheckoutModal } from './KirvanoCheckoutModal';
+import { CheckoutModal } from './CheckoutModal';
 import { PaymentSuccessModal } from './PaymentSuccessModal';
 import { PaymentCard } from './PaymentCard';
 import { ProofUploadModal } from './ProofUploadModal';
@@ -59,6 +59,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(flow.startNodeId);
   const [headerStatus, setHeaderStatus] = useState<'online' | 'typing' | 'recording'>('online');
+  const [hasStarted, setHasStarted] = useState(false);
   const [activeOptions, setActiveOptions] = useState<ChoiceOption[] | null>(null);
   const [isWaitingReply, setIsWaitingReply] = useState(false);
   const [pendingNextNodeId, setPendingNextNodeId] = useState<string | null>(null);
@@ -75,7 +76,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   // Modals state
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isSuccessOpen, setIsSuccessOpen] = useState(false);
-  const [checkoutOfferData, setCheckoutOfferData] = useState<{ url: string; price: string } | null>(
+  const [checkoutOfferData, setCheckoutOfferData] = useState<{ url: string } | null>(
     null
   );
 
@@ -137,10 +138,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             content: { pt: m.text || '', en: m.text || '', es: m.text || '' },
             mediaUrl: m.mediaUrl,
             fileData: m.fileData,
-            kirvanoOffer: m.checkoutUrl
+            checkoutOffer: m.checkoutUrl
               ? {
                 checkoutUrl: m.checkoutUrl,
-                priceText: { pt: 'Acesso Imediato', en: 'Instant Access', es: 'Acceso Inmediato' },
                 buttonText: { pt: 'COMPRAR AGORA', en: 'BUY NOW', es: 'COMPRAR AHORA' },
               }
               : undefined,
@@ -233,7 +233,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
   // Step Execution Engine (Modo Funil Tradicional & Inicialização Autônoma)
   useEffect(() => {
-    if (!currentNodeId) return;
+    if (!hasStarted || !currentNodeId) return;
     const node = flow.nodes[currentNodeId];
     if (!node) return;
 
@@ -297,15 +297,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           mediaUrl: node.mediaUrl || node.uploadedAudioUrl,
           nodeType: node.type,
           fileData: node.fileData,
-          checkoutUrl: node.kirvanoOffer?.checkoutUrl,
+          checkoutUrl: node.checkoutOffer?.checkoutUrl,
           timestamp: newItem.timestamp,
         });
       }
 
-      if (node.type === 'checkout' && node.kirvanoOffer) {
+      if (node.type === 'checkout' && node.checkoutOffer) {
         setCheckoutOfferData({
-          url: node.kirvanoOffer.checkoutUrl,
-          price: node.kirvanoOffer.priceText[language] || node.kirvanoOffer.priceText.pt,
+          url: node.checkoutOffer.checkoutUrl,
         });
       }
 
@@ -353,7 +352,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [currentNodeId, flow, language]);
+  }, [currentNodeId, flow, language, hasStarted]);
 
   // Handle user selecting quick response option
   const handleSelectOption = (option: ChoiceOption) => {
@@ -442,7 +441,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       const checkoutUrl =
         activeCfg?.checkout_link ||
         flow.autonomous_checkout_link ||
-        checkoutNode?.kirvanoOffer?.checkoutUrl ||
+        checkoutNode?.checkoutOffer?.checkoutUrl ||
         '';
 
       const productName =
@@ -592,7 +591,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           activeOrder?.amountFormatted || flow.autonomous_product_price || 'Acesso Imediato';
 
         if (offerUrl) {
-          setCheckoutOfferData({ url: offerUrl, price: offerPrice });
+          setCheckoutOfferData({ url: offerUrl });
         }
 
         const checkoutCardMsg: ChatMessageItem = {
@@ -605,13 +604,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
               en: `⚡ SECURE CHECKOUT: ${productName}\n\nClick the button below to complete your purchase securely:`,
               es: `⚡ ACCESO HABILITADO: ${productName}\n\nHaz clic en el botón de abajo para completar tu compra de forma segura:`,
             },
-            kirvanoOffer: {
+            checkoutOffer: {
               checkoutUrl: offerUrl,
-              priceText: {
-                pt: offerPrice,
-                en: offerPrice,
-                es: offerPrice,
-              },
               buttonText: {
                 pt: `GARANTIR ${productName.toUpperCase()}`,
                 en: `GET ${productName.toUpperCase()}`,
@@ -828,36 +822,31 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           <span>{t.encryptionNotice}</span>
         </div>
 
-        {/* Mode Indicator Pill - Strictly hidden in Public Buyer Chat */}
-        {!isPublicView && (
-          <div className="flex justify-center my-1 select-none">
-            <span
-              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 border shadow-2xs ${(flow.mode || 'autonomous') === 'autonomous'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                  : 'bg-blue-50 text-blue-800 border-blue-300'
-                }`}
-            >
-              {(flow.mode || 'autonomous') === 'autonomous' ? (
-                <>
-                  <Sparkles className="w-3 h-3 text-emerald-600" />
-                  <span>🟢 Modo Vendas Autônomo por IA</span>
-                </>
-              ) : (
-                <>
-                  <Sliders className="w-3 h-3 text-blue-600" />
-                  <span>🔵 Funil Tradicional por Blocos</span>
-                </>
-              )}
-            </span>
-          </div>
-        )}
-
         {/* Date Pill (TODAY / HOJE) */}
         <div className="flex justify-center my-1">
           <span className="bg-[#ffffff] text-[#54656f] text-[10px] font-semibold px-2.5 py-1 rounded-md shadow-xs uppercase tracking-wider select-none border border-black/5">
             {t.today}
           </span>
         </div>
+
+        {/* Tela inicial: aguardar o comprador iniciar o atendimento */}
+        {!hasStarted && messages.length === 0 && (
+          <div className="flex flex-col items-center justify-center h-full py-10 text-center px-4">
+            <div className="w-16 h-16 bg-[#075e54]/20 rounded-full flex items-center justify-center mb-4">
+              <Sparkles className="w-8 h-8 text-[#00a884]" />
+            </div>
+            <h3 className="text-lg font-bold text-[#1c2e2a] mb-2">Iniciar Atendimento</h3>
+            <p className="text-sm text-[#54656f] mb-6 max-w-xs">
+              Clique no botão abaixo para começar a conversa com o atendimento.
+            </p>
+            <button
+              onClick={() => setHasStarted(true)}
+              className="bg-[#075e54] text-white px-6 py-2.5 rounded-full text-sm font-bold hover:bg-[#064e44] transition-all shadow-lg active:scale-95"
+            >
+              Começar Conversa
+            </button>
+          </div>
+        )}
 
         {/* Rendered Messages */}
         {messages.map((item, index) => (
@@ -891,7 +880,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                   externalCheckoutUrl={
                     flow.payment_config?.externalLink?.url ||
                     flow.autonomous_checkout_link ||
-                    item.node.kirvanoOffer?.checkoutUrl
+                    item.node.checkoutOffer?.checkoutUrl
                   }
                   financialStatus={activeOrder?.financialStatus || 'pending'}
                   deliveryStatus={activeOrder?.deliveryStatus || 'locked'}
@@ -1007,13 +996,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         </form>
       </footer>
 
-      {/* Kirvano Checkout Modal */}
+      {/* Checkout Modal */}
       {checkoutOfferData && (
-        <KirvanoCheckoutModal
+        <CheckoutModal
           isOpen={isCheckoutOpen}
           onClose={() => setIsCheckoutOpen(false)}
           checkoutUrl={checkoutOfferData.url}
-          priceText={checkoutOfferData.price}
           language={language}
           utms={utms}
           onPaymentApproved={() => {

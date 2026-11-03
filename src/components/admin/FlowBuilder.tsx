@@ -201,7 +201,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [pixBankName, setPixBankName] = useState<string>(flow.payment_config?.pixManual?.bankName || '');
   const [allowProofUpload, setAllowProofUpload] = useState<boolean>(flow.payment_config?.pixManual?.allowProofUpload ?? true);
 
-  // Webhook + auto PDF delivery (API integração genérica — não hardcode Kirvano/Kiwify)
+  // Webhook + auto PDF delivery (API integração genérica)
   const [webhookUrl, setWebhookUrl] = useState<string>(flow.payment_config?.integratedProvider?.webhookUrl || '');
   const [autoPdfDelivery, setAutoPdfDelivery] = useState<boolean>(flow.payment_config?.integratedProvider?.autoPdfDelivery ?? false);
 
@@ -553,6 +553,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
   const [audioUploadError, setAudioUploadError] = useState<string | null>(null);
 
+  const imageFileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+
+  const langNames = { pt: 'Português', en: 'Inglês', es: 'Espanhol' };
+
   const selectedNode = flow.nodes[selectedNodeId];
 
   const handleUpdateNode = (nodeId: string, updates: Partial<FlowNode>) => {
@@ -637,6 +643,76 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       setAudioUploadError(err.message || 'Erro durante o upload do áudio.');
     } finally {
       setIsUploadingAudio(false);
+    }
+  };
+
+  // Upload Real Image File to Vercel Blob (JPG, PNG, JPEG, WEBP up to 15MB)
+  const handleImageUpload = async (file: File) => {
+    if (!selectedNode || selectedNode.type !== 'image') return;
+    setImageUploadError(null);
+
+    // Max 15MB
+    if (file.size > 15 * 1024 * 1024) {
+      setImageUploadError('O arquivo de imagem deve ter no máximo 15MB.');
+      return;
+    }
+
+    const validExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+    const isImageValid =
+      file.type.startsWith('image/') ||
+      validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
+
+    if (!isImageValid) {
+      setImageUploadError('Formato inválido. Por favor, envie uma imagem (.jpg, .png, .webp).');
+      return;
+    }
+
+    setIsUploadingImage(true);
+
+    try {
+      const reader = new FileReader();
+      const base64Promise = new Promise<string>((resolve, reject) => {
+        reader.onload = () => {
+          const res = reader.result as string;
+          resolve(res.split(',')[1]);
+        };
+        reader.onerror = reject;
+      });
+      reader.readAsDataURL(file);
+      const base64 = await base64Promise;
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          base64,
+          contentType: file.type || 'image/jpeg',
+          size: file.size,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.url) {
+        throw new Error(data.error || 'Falha ao enviar imagem para o Vercel Blob.');
+      }
+
+      const updatedMediaUrls = {
+        ...(selectedNode.mediaUrls || {}),
+        [activeLanguage]: data.url,
+      };
+
+      handleUpdateNode(selectedNode.id, {
+        uploadedImageUrl: data.url,
+        uploadedImageName: file.name,
+        mediaUrl: data.url,
+        mediaUrls: updatedMediaUrls,
+      });
+    } catch (err: any) {
+      console.error('[Image Upload Error]:', err);
+      setImageUploadError(err.message || 'Erro durante o upload da imagem.');
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
@@ -1458,7 +1534,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   </div>
                 )}
 
-                {/* Modo: API Integrada (genérica — não hardcode Kirvano/Kiwify) */}
+                {/* Modo: API Integrada (genérica) */}
                 {checkoutMode === 'integrated' && (
                   <div className="space-y-3 bg-black/40 p-4 rounded-xl border border-[#222]">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2317,7 +2393,6 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                         </div>
                       )}
 
-                      {/* Upload & Audio Player Section */}
                       {activeAudioUrl ? (
                         <div className="bg-black/90 p-4 rounded-xl border border-[#222] space-y-3">
                           <div className="flex items-center justify-between">
@@ -2440,21 +2515,134 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   );
                 })()}
 
-                {/* 3. IMAGE NODE */}
+                {/* 3. IMAGE NODE: SELLER REAL IMAGE FILE UPLOAD */}
                 {selectedNode.type === 'image' && (
-                  <div>
-                    <label className="block text-xs font-bold text-gray-300 mb-1">
-                      URL da Imagem de Prova Social
-                    </label>
+                  <div className="p-4 sm:p-5 bg-[#081208] border border-[#00FF00]/40 rounded-2xl space-y-4 shadow-[0_0_20px_rgba(0,255,0,0.15)]">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Image className="w-5 h-5 text-[#00FF00]" />
+                        <div>
+                          <span className="text-sm font-black text-white uppercase tracking-wider block">
+                            Arquivo de Imagem
+                          </span>
+                          <span className="text-[11px] text-gray-400">
+                            Imagem enviada pelo vendedor ({langNames[activeLanguage]})
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] bg-[#00FF00]/15 text-[#00FF00] font-black px-2.5 py-0.5 rounded-full border border-[#00FF00]/40 uppercase tracking-widest">
+                        {selectedNode.mediaUrls?.[activeLanguage] || selectedNode.uploadedImageUrl ? 'Imagem Cadastrada' : 'Sem Arquivo'}
+                      </span>
+                    </div>
+
+                    {imageUploadError && (
+                      <div className="text-xs text-rose-400 bg-rose-950/40 p-2.5 rounded-lg border border-rose-800 flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{imageUploadError}</span>
+                      </div>
+                    )}
+
+                    {/* Upload & Image Preview Section */}
+                    {selectedNode.mediaUrls?.[activeLanguage] || selectedNode.uploadedImageUrl ? (
+                      <div className="bg-black/90 p-4 rounded-xl border border-[#222] space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Image className="w-3.5 h-3.5 text-[#00FF00]" />
+                            <span className="text-xs font-bold text-gray-300">Imagem Cadastrada</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => imageFileInputRef.current?.click()}
+                              disabled={isUploadingImage}
+                              className="px-3 py-1 bg-[#1a1a1a] hover:bg-[#252525] border border-[#333] text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                            >
+                              <UploadCloud className="w-3.5 h-3.5 text-[#00FF00]" />
+                              Substituir arquivo
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updatedMediaUrls = { ...(selectedNode.mediaUrls || {}) };
+                                delete updatedMediaUrls[activeLanguage];
+                                handleUpdateNode(selectedNode.id, {
+                                  mediaUrls: updatedMediaUrls,
+                                  uploadedImageUrl: activeLanguage === 'pt' ? undefined : selectedNode.uploadedImageUrl,
+                                  mediaUrl: activeLanguage === 'pt' ? undefined : selectedNode.mediaUrl,
+                                });
+                              }}
+                              className="px-2.5 py-1 bg-rose-950/30 hover:bg-rose-900/50 border border-rose-800 text-rose-300 rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                              title="Remover imagem deste idioma"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Remover arquivo
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-center">
+                          <img
+                            src={selectedNode.mediaUrls?.[activeLanguage] || selectedNode.uploadedImageUrl || ''}
+                            alt="Prévia da imagem"
+                            className="max-w-[200px] max-h-[200px] rounded-lg border border-[#222] object-cover"
+                          />
+                        </div>
+                        <div className="text-[11px] text-gray-500 text-center mt-1">
+                          A imagem será exibida aos compradores nesta etapa. Sem arquivo, a etapa segue como texto.
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        onClick={() => imageFileInputRef.current?.click()}
+                        className="border-2 border-dashed border-[#333] hover:border-[#00FF00]/60 p-5 rounded-xl text-center cursor-pointer transition-all bg-black/40"
+                      >
+                        {isUploadingImage ? (
+                          <div className="py-2 flex flex-col items-center gap-2">
+                            <Loader2 className="w-6 h-6 text-[#00FF00] animate-spin" />
+                            <span className="text-xs font-bold text-white">Enviando imagem para o Vercel Blob...</span>
+                          </div>
+                        ) : (
+                          <>
+                            <Image className="w-8 h-8 text-gray-400 mx-auto mb-1.5" />
+                            <p className="text-xs font-bold text-white">
+                              Enviar arquivo de imagem ({langNames[activeLanguage]})
+                            </p>
+                            <p className="text-[11px] text-gray-400 mt-0.5">
+                              Clique para selecionar um arquivo JPG, PNG ou WEBP gravado por você (até 15MB)
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Hidden file input for image upload */}
                     <input
-                      type="text"
-                      placeholder="https://exemplo.com/imagem.jpg"
-                      value={selectedNode.mediaUrl || ''}
-                      onChange={(e) =>
-                        handleUpdateNode(selectedNode.id, { mediaUrl: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 bg-[#0c0c0c] border border-[#222] rounded-xl text-sm text-white focus:outline-none focus:border-[#00FF00] transition-colors font-mono"
+                      ref={imageFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files[0]) {
+                          handleImageUpload(e.target.files[0]);
+                        }
+                      }}
                     />
+
+                    {/* Text Caption */}
+                    <div>
+                      <label className="block text-xs font-bold text-gray-300 mb-1">
+                        Legenda da Imagem ({activeLanguage.toUpperCase()}):
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={selectedNode.content?.[activeLanguage] || ''}
+                        onChange={(e) => handleUpdateContent(selectedNode.id, e.target.value)}
+                        placeholder="Digite aqui a legenda da imagem..."
+                        className="w-full px-3.5 py-2 bg-[#0c0c0c] border border-[#222] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00]"
+                      />
+                      <span className="text-[10px] text-gray-400 mt-1 block">
+                        Será exibida abaixo da imagem no WhatsApp.
+                      </span>
+                    </div>
                   </div>
                 )}
 
