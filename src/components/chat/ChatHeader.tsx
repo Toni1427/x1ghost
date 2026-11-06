@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreVertical, ArrowLeft, CheckCircle2, Mic, Settings } from 'lucide-react';
+import { MoreVertical, ArrowLeft, Mic, Settings, Video, Phone } from 'lucide-react';
 import { SupportedLanguage, AttendantStatusType } from '../../types';
 import { UI_TEXT } from '../../lib/i18n';
 
@@ -36,15 +36,15 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     // 1. Live Action Status (Simulates typing / recording with WhatsApp green animation)
     if (status === 'typing') {
       return (
-        <span className="text-[#00a884] font-medium text-xs flex items-center gap-1 animate-pulse">
+        <span className="text-white/85 font-medium text-xs flex items-center gap-1 animate-pulse">
           {t.typing || 'digitando...'}
         </span>
       );
     }
     if (status === 'recording') {
       return (
-        <span className="text-[#00a884] font-medium text-xs flex items-center gap-1 animate-pulse">
-          <Mic className="w-3 h-3 text-[#00a884]" />
+        <span className="text-white/85 font-medium text-xs flex items-center gap-1 animate-pulse">
+          <Mic className="w-3 h-3 text-white/85" />
           {t.recording || 'gravando áudio...'}
         </span>
       );
@@ -54,7 +54,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     switch (statusType) {
       case 'last_seen':
         return (
-          <span className="text-[#8696a0] text-xs font-normal truncate max-w-[210px]">
+          <span className="text-white/80 text-xs font-normal truncate max-w-[210px]">
             {language === 'pt'
               ? `visto por último ${lastSeenTime}`
               : language === 'es'
@@ -64,7 +64,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         );
       case 'business':
         return (
-          <span className="text-[#8696a0] text-xs font-normal">
+          <span className="text-white/80 text-xs font-normal">
             {description || t.businessAccount || 'Conta comercial'}
           </span>
         );
@@ -72,7 +72,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         return null;
       case 'online':
       default:
-        return <span className="text-[#8696a0] text-xs font-normal">{t.online || 'online'}</span>;
+        return <span className="text-white/80 text-xs font-normal">{t.online || 'online'}</span>;
     }
   };
 
@@ -83,18 +83,18 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   };
 
   return (
-    <header className="bg-[#202c33] text-[#e9edef] px-3 py-2 flex items-center justify-between shadow-md select-none sticky top-0 z-20 border-b border-[#2a3942] rounded-none">
+    <header className="bg-[#075E54] text-[#e9edef] px-3 py-2 flex items-center justify-between shadow-md select-none sticky top-0 z-20 border-b border-black/10 rounded-none">
       {/* Contact Profile Info Area */}
       <div
         onClick={handleProfileClick}
-        className={`flex items-center gap-2 flex-1 mr-2 rounded-none ${!isPublicView && onOpenProfileSettings ? 'cursor-pointer group' : 'cursor-default'
+        className={`flex items-center gap-2.5 flex-1 mr-2 rounded-none ${!isPublicView && onOpenProfileSettings ? 'cursor-pointer group' : 'cursor-default'
           }`}
         title={!isPublicView ? 'Clique para personalizar o perfil do atendente' : undefined}
       >
         {!isPublicView && (
           <button
             type="button"
-            className="text-[#aebac1] hover:text-white p-1 -ml-1 rounded-none transition-colors md:hidden"
+            className="text-[#e9edef] hover:text-white p-1 -ml-1 rounded-none transition-colors md:hidden"
             title="Voltar"
             onClick={(e) => e.stopPropagation()}
           >
@@ -107,28 +107,29 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           <img
             src={avatarUrl}
             alt={name}
-            className="w-10 h-10 rounded-full aspect-square object-cover border border-[#3b4a54] transition-all"
+            className="w-10 h-10 rounded-full aspect-square object-cover bg-white border border-white/20 transition-all"
             onError={(e) => {
               (e.target as HTMLImageElement).src =
-                'https://ui-avatars.com/api/?name=' + encodeURIComponent(name) + '&background=00a884&color=fff';
+                'https://ui-avatars.com/api/?name=' + encodeURIComponent(name) + '&background=ffffff&color=075e54';
             }}
           />
-          {statusType === 'online' && (
-            <span className="absolute bottom-0 right-0 w-3 h-3 bg-[#00a884] border-2 border-[#202c33] rounded-full" />
-          )}
         </div>
 
         {/* Name and Online Status */}
-        <div className="flex flex-col ml-1 text-left overflow-hidden">
+        <div className="flex flex-col ml-0.5 text-left overflow-hidden">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-[#e9edef] leading-tight line-clamp-1 max-w-[170px] sm:max-w-xs transition-colors">
+            <h2 className="text-sm font-semibold text-white leading-tight line-clamp-1 max-w-[170px] sm:max-w-xs transition-colors">
               {name}
             </h2>
             {verified && (
-              <CheckCircle2 className="w-4 h-4 text-[#00a884] fill-[#00a884] shrink-0" />
+              <img
+                src="/verificado-removebg-preview.png"
+                alt="Verificado"
+                className="w-[18px] h-[18px] ml-[6px] inline-block align-middle"
+              />
             )}
             {isBusinessAccount && !verified && (
-              <span className="text-[9px] bg-[#111b21] text-[#00a884] px-1 py-0.2 rounded border border-[#00a884]/30 uppercase font-bold shrink-0">
+              <span className="text-[9px] bg-white/15 text-white px-1 py-0.2 rounded border border-white/25 uppercase font-bold shrink-0">
                 PRO
               </span>
             )}
@@ -137,20 +138,25 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         </div>
       </div>
 
-      {/* Action Icons */}
-      <div className="flex items-center gap-2 sm:gap-3 text-[#aebac1] shrink-0">
-        {!isPublicView && onOpenProfileSettings && (
-          <button
-            onClick={onOpenProfileSettings}
-            className="p-1 hover:text-[#00FF00] hover:bg-[#2a3942] rounded-lg transition-colors"
-            title="Configurações de Perfil (WhatsApp)"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        )}
+      {/* Action Icons - igual referência 02.00.36: vídeo, telefone, ⋮ */}
+      <div className="flex items-center gap-1 sm:gap-2 text-white shrink-0">
         <button
           type="button"
-          className="hover:text-white transition-colors p-1 rounded-lg"
+          className="hover:text-[#cfd8dc] transition-colors p-1.5 rounded-lg"
+          title="Chamada de vídeo"
+        >
+          <Video className="w-5 h-5 fill-current" />
+        </button>
+        <button
+          type="button"
+          className="hover:text-[#cfd8dc] transition-colors p-1.5 rounded-lg"
+          title="Chamada de voz"
+        >
+          <Phone className="w-5 h-5 fill-current" />
+        </button>
+        <button
+          type="button"
+          className="hover:text-[#cfd8dc] transition-colors p-1 rounded-lg"
           title="Opções"
         >
           <MoreVertical className="w-4 h-4 sm:w-5 sm:h-5" />

@@ -55,7 +55,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBypassDev, isKeyMissing })
             </p>
             {onBypassDev && (
               <button
-                onClick={onBypassDev}
+                onClick={() => {
+                  localStorage.setItem('devPreview', 'true');
+                  onBypassDev();
+                }}
                 className="w-full py-2.5 px-4 bg-[#00FF00] hover:bg-[#00dd00] text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-[0_0_15px_rgba(0,255,0,0.3)]"
               >
                 Continuar em Modo Dev Preview

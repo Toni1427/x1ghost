@@ -297,17 +297,16 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
                   <th className="py-3 px-4">ID Pedido</th>
                   <th className="py-3 px-4">Produto & Atendimento</th>
                   <th className="py-3 px-4">Valor</th>
-                  <th className="py-3 px-4">Método</th>
                   <th className="py-3 px-4">Status Pagamento</th>
-                  <th className="py-3 px-4">Entrega</th>
-                  <th className="py-3 px-4">Comprovante</th>
+                  <th className="hidden sm:table-cell py-3 px-4">Entrega</th>
+                  <th className="hidden sm:table-cell py-3 px-4">Comprovante</th>
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1a1a1a]">
                 {filteredOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-gray-500 text-xs">
+                    <td colSpan={7} className="py-12 text-center text-gray-500 text-xs px-4 break-words">
                       Nenhum pedido encontrado para os filtros selecionados.
                     </td>
                   </tr>
@@ -341,12 +340,6 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#1f1f1f] text-gray-200 border border-[#2a2a2a] uppercase font-bold">
-                            {order.method === 'pix_manual' ? 'Pix Manual' : 'Checkout Externo'}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-4">
                           {isConfirmed ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00a884] bg-[#00a884]/10 border border-[#00a884]/30 px-2 py-0.5 rounded-full">
                               <CheckCircle className="w-3 h-3" /> Pago
@@ -362,7 +355,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
                           )}
                         </td>
 
-                        <td className="py-3.5 px-4">
+                        <td className="hidden sm:table-cell py-3.5 px-4">
                           {order.deliveryStatus === 'delivered' ? (
                             <span className="text-[#00a884] font-semibold text-[11px] flex items-center gap-1">
                               <ShieldCheck className="w-3.5 h-3.5" /> Liberado
@@ -374,7 +367,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
                           )}
                         </td>
 
-                        <td className="py-3.5 px-4">
+                        <td className="hidden sm:table-cell py-3.5 px-4">
                           {order.proofUrl ? (
                             <button
                               onClick={() => setSelectedProofUrl(order.proofUrl || null)}

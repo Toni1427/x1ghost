@@ -15,7 +15,7 @@ export const getUtmParams = (): UtmParams => {
   return utms;
 };
 
-// Append all saved UTMs to any Kirvano checkout URL
+// Append all saved UTMs to any checkout URL
 export const appendUtmsToUrl = (baseUrl: string, utms: UtmParams): string => {
   try {
     const url = new URL(baseUrl);

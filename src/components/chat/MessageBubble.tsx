@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCheck, Lock, ExternalLink, ShieldCheck, Sparkles } from 'lucide-react';
+import { CheckCheck, Lock, ExternalLink, ShieldCheck } from 'lucide-react';
 import { FlowNode, SupportedLanguage } from '../../types';
 import { AudioMessage } from './AudioMessage';
 import { DocumentMessage } from './DocumentMessage';
@@ -159,30 +159,22 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Checkout Offer Card (Kirvano Integrated) */}
-        {node.type === 'checkout' && node.kirvanoOffer && (
+        {/* Checkout Offer Card */}
+        {node.type === 'checkout' && node.checkoutOffer && (
           <div className="mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2.5">
-            {/* Price badge */}
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-center">
-              <span className="text-xs uppercase tracking-wider font-bold text-amber-800 flex items-center justify-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                {node.kirvanoOffer.priceText[language] || node.kirvanoOffer.priceText.pt}
-              </span>
-            </div>
-
-            {/* Kirvano CTA Button */}
+            {/* Checkout CTA Button */}
             <button
               onClick={onOpenCheckout}
               className="w-full bg-[#00a884] hover:bg-[#008f6f] active:scale-[0.98] text-white font-bold py-3 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-sm uppercase tracking-wide group"
             >
-              <span>{node.kirvanoOffer.buttonText[language] || node.kirvanoOffer.buttonText.pt}</span>
+              <span>{node.checkoutOffer.buttonText[language] || node.checkoutOffer.buttonText.pt}</span>
               <ExternalLink className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {/* Security and Guarantee badges */}
+            {/* Security badge */}
             <div className="flex items-center justify-center gap-2 text-[11px] text-gray-500 font-medium pt-1">
               <ShieldCheck className="w-4 h-4 text-[#00a884]" />
-              <span>{t.kirvanoSecureBadge}</span>
+              <span>{t.checkoutSecureBadge}</span>
             </div>
           </div>
         )}

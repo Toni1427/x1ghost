@@ -123,7 +123,7 @@ export function validateFunnel(
 
     // C. Validação de Link de Checkout
     if (node.type === 'checkout') {
-      const checkoutUrl = node.kirvanoOffer?.checkoutUrl?.trim();
+      const checkoutUrl = node.checkoutOffer?.checkoutUrl?.trim();
       if (!checkoutUrl) {
         errors.push({
           nodeId,

@@ -171,7 +171,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
                 <span>Configurações de Perfil</span>
                 <span className="text-[10px] bg-[#00FF00]/10 text-[#00FF00] font-bold px-1.5 py-0.5 rounded border border-[#00FF00]/30 uppercase">
-                  WhatsApp
+                  X1 GHOST
                 </span>
               </h3>
               <p className="text-[11px] text-gray-400">Personalize o topo do chat para aumentar autoridade e vendas</p>
@@ -208,7 +208,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               <div>
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider">Foto de Perfil (Avatar)</h4>
                 <p className="text-[11px] text-gray-400">
-                  Hospedagem em nuvem com <strong>Vercel Blob</strong>. Formatos: JPG, PNG, WEBP.
+                  Formatos: JPG, PNG, WEBP.
                 </p>
               </div>
 
@@ -262,7 +262,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
           {/* 2. Nome do Contato */}
           <div>
             <label className="block text-xs font-bold text-gray-300 mb-1.5">
-              Nome do Contato no WhatsApp
+              Nome do Contato no Chat
             </label>
             <input
               type="text"
@@ -286,7 +286,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 <CheckCircle2 className="w-4 h-4 text-[#00a884] fill-[#00a884] text-black" />
                 <div>
                   <span className="text-xs font-bold text-white block">Selo de Verificado Oficial</span>
-                  <span className="text-[11px] text-gray-400">Exibe o ícone verde oficial do WhatsApp ao lado do nome</span>
+                  <span className="text-[11px] text-gray-400">Exibe o ícone verificado oficial ao lado do nome</span>
                 </div>
               </div>
               <input

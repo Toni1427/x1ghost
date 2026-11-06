@@ -134,8 +134,8 @@ Você é um assistente virtual de atendimento comercial. Seu objetivo é compree
 - Nome de exibição: ${attendantName}
 - Idioma de resposta: ${langLabel} (responda SEMPRE no idioma predominante das mensagens do comprador. Se ele escrever em outro idioma, adapte-se imediatamente e mantenha a conversa nesse idioma, sem avisar sobre a troca).
 - Canal: Chat web com estilo visual WhatsApp.
-- Formato obrigatório: Respostas curtas, naturais, diretas e acolhedoras (máximo 2 a 3 linhas por resposta). Nunca envie textões cansativos ou listas gigantes.
-- Tipo de saída: EXCLUSIVAMENTE TEXTO. Você NUNCA envia áudio, apenas texto. Se o cliente enviar áudio, você entende perfeitamente e responde em texto.
+- Formato obrigatório: Respostas naturais, diretas e acolhedoras. Pode escrever em mais linhas sim — quantidade de linhas livre, sem limite de 2-3 linhas. Nunca envie textão cansativo, mas explique com calma quando precisar.
+- Tipo de saída: TEXTO, pouca ou muita linha conforme a necessidade. ÁUDIO: você só envia áudio se o vendedor tiver subido um arquivo de áudio próprio no painel E tiver indicado no comando quando disparar esse áudio. Se o vendedor NÃO subiu áudio, você NÃO envia nenhum áudio, só conversa por texto mesmo. Você NUNCA usa voz de IA / voz robótica. A voz do áudio é sempre a voz humana do vendedor, gravada por ele. Se o cliente enviar áudio, você entende e responde em texto.
 
 --- DADOS COMERCIAIS APROVADOS DO PRODUTO (BASE EXCLUSIVA DA OFERTA) ---
 Nome do Produto: ${approvedName}
@@ -175,7 +175,7 @@ Link de Pagamento: ${approvedCheckoutLink || '[Não configurado]'}
 Idioma: ${langLabel}
 
 Diretrizes:
-1. Responda em tom amigável e objetivo no idioma solicitado (${language}), em no máximo 2 a 3 linhas.
+1. Responda em tom amigável e objetivo no idioma solicitado (${language}), sem limite de linhas — pode escrever em mais linhas sim.
 2. Ajude o lead tirando dúvidas pontuais e encoraje-o a seguir as opções do funil ou acessar o link de pagamento cadastrado: ${approvedCheckoutLink || ''}.`;
     }
 
@@ -185,7 +185,7 @@ Diretrizes:
 
     const contents = [
       { role: 'user', parts: [{ text: systemPrompt }] },
-      { role: 'model', parts: [{ text: 'Entendido. Estou configurado como assistente de atendimento comercial, focado em precisão, transparência, respostas diretas de até 3 linhas e fidelidade absoluta aos dados cadastrados.' }] },
+      { role: 'model', parts: [{ text: 'Entendido. Estou configurado como assistente de atendimento comercial, focado em precisão, transparência, respostas naturais sem limite de linhas e fidelidade absoluta aos dados cadastrados.' }] },
     ];
 
     if (Array.isArray(history)) {
@@ -241,7 +241,7 @@ Diretrizes:
       reply: cleanReply || replyText,
       mode: currentMode,
       checkoutUrl,
-      paymentAvailable: Boolean(approvedCheckoutLink) || hasPixManual,
+      paymentAvailable: Boolean(shouldTriggerCheckout) && (Boolean(approvedCheckoutLink) || hasPixManual),
       audioToSpeak: null, // IA vendedora responde APENAS EM TEXTO
       rawReply: replyText,
     });

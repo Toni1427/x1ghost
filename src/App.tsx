@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
   ShoppingBag,
+  Menu,
 } from 'lucide-react';
 
 const CLERK_PUBLISHABLE_KEY =
@@ -41,7 +42,7 @@ type DashboardUser = {
   publicMetadata?: Record<string, any> | null;
 } | null;
 
-const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = false }) => {
+const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = true }) => {
   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
   const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'reverse' | 'checkout'>('chat');
@@ -49,6 +50,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
   const [chatKey, setChatKey] = useState(0);
   const [isServerBlocked, setIsServerBlocked] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const publicSlug = flow.public_slug || 'atendimento-oficial';
@@ -131,6 +133,21 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
     handleRestartChat();
   };
 
+  const handleUpdateAgentConfig = (config: any, systemPrompt: string) => {
+    // Aplica configuração do agente autônomo no flow
+    handleUpdateFlow({
+      ...flow,
+      mode: 'autonomous',
+      autonomous_prompt: systemPrompt,
+      autonomous_product_name: config.product_name,
+      autonomous_product_price: config.product_price,
+      autonomous_checkout_link: config.checkout_link,
+      agent_active_config: config,
+    });
+    setActiveTab('chat');
+    handleRestartChat();
+  };
+
   return (
     <div className="flex flex-col h-[100dvh] h-[100svh] w-screen overflow-hidden bg-black font-sans text-slate-100">
       {/* If subscription is inactive/canceled, show blocking modal */}
@@ -140,9 +157,9 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
         />
       )}
 
-      {/* Top Global Control Bar - X1 GHOST Neon Theme */}
-      <header className="bg-[#080808] border-b border-[#1f241f] text-white select-none z-30 shadow-lg shrink-0 w-full max-w-[100vw] overflow-x-hidden">
-        <div className="flex items-center justify-between gap-2 lg:gap-3 w-full px-2.5 sm:px-4 py-2 overflow-x-hidden flex-nowrap">
+      {/* Top Global Control Bar - X1 GHOST Neon Theme (responsivo) */}
+      <header className="bg-[#080808] border-b border-[#1f241f] text-white select-none z-30 shadow-lg shrink-0 w-full max-w-[100vw] relative">
+        <div className="flex items-center justify-between gap-2 lg:gap-3 w-full px-2.5 sm:px-4 py-2 flex-nowrap">
           {/* Brand with Logo */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <div className="relative group cursor-pointer" onClick={() => setActiveTab('chat')}>
@@ -160,8 +177,19 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             </h1>
           </div>
 
-          {/* View Switcher Tabs - Strictly Single Line & Compact */}
-          <div className="flex items-center gap-1 bg-[#121212] p-0.5 sm:p-1 rounded-xl border border-[#222] shrink-0">
+          {/* Botão ☰ só no celular */}
+          <button
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="flex md:hidden items-center gap-2 bg-[#121212] border border-[#222] rounded-xl px-3 py-2 text-xs font-bold text-[#00FF00] shrink-0 active:scale-95 transition-all"
+            aria-label="Abrir menu"
+            aria-expanded={isMobileMenuOpen}
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Menu</span>
+          </button>
+
+          {/* View Switcher Tabs - Desktop (tudo na mesma linha) + Tablet */}
+          <div className="hidden md:flex items-center gap-1 bg-[#121212] p-0.5 sm:p-1 rounded-xl border border-[#222] shrink-0">
             <button
               onClick={() => setActiveTab('chat')}
               className={`whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
@@ -185,13 +213,9 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               <Sliders className="w-3.5 h-3.5 shrink-0" />
               <span>Configurar Agente</span>
               <span
-                className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-wider ${
-                  (flow.mode || 'autonomous') === 'autonomous'
-                    ? 'bg-[#00FF00]/20 text-[#00FF00] border border-[#00FF00]/40'
-                    : 'bg-[#0084ff]/20 text-[#0084ff] border border-[#0084ff]/40'
-                }`}
+                className="text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-wider bg-[#00FF00]/20 text-[#00FF00] border border-[#00FF00]/40"
               >
-                {(flow.mode || 'autonomous') === 'autonomous' ? 'IA' : 'Funil'}
+                IA
               </span>
             </button>
 
@@ -216,7 +240,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               }`}
             >
               <Cpu className="w-3.5 h-3.5 shrink-0" />
-              <span>Engenharia Reversa</span>
+              <span>Espião Ghost</span>
             </button>
 
             <button
@@ -232,8 +256,8 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             </button>
           </div>
 
-          {/* Right Section: Language, Tools & Clerk Profile */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Section: Language, Tools & Clerk Profile - Desktop/Tablet */}
+          <div className="hidden md:flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Quick Language Toggle */}
             <div className="flex items-center gap-0.5 bg-[#121212] p-0.5 sm:p-1 rounded-lg border border-[#222] shrink-0">
               {(['pt', 'en', 'es'] as SupportedLanguage[]).map((l) => (
@@ -252,28 +276,6 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               ))}
             </div>
 
-            {/* Public Link Action */}
-            <div className="hidden xl:flex items-center gap-1.5 bg-[#121212] px-2 py-1 rounded-lg border border-[#222]">
-              <span className="w-2 h-2 rounded-full bg-[#00FF00] animate-pulse" title="Link Público Ativo" />
-              <span className="text-[11px] text-gray-300 font-mono">/c/{publicSlug}</span>
-              <button
-                onClick={handleCopyPublicLink}
-                title="Copiar link público do atendimento para anúncios"
-                className="p-1 text-gray-400 hover:text-[#00FF00] transition-colors"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5 text-[#00FF00]" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-              <a
-                href={`/c/${publicSlug}`}
-                target="_blank"
-                rel="noreferrer"
-                title="Abrir atendimento público em nova aba"
-                className="p-1 text-gray-400 hover:text-[#00FF00] transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-
             {activeTab === 'chat' && (
               <>
                 {/* Profile Settings Button */}
@@ -283,7 +285,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                   className="whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 text-gray-300 hover:text-[#00FF00] bg-[#121212] hover:bg-[#1a1a1a] border border-[#222] rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
                 >
                   <UserCog className="w-3.5 h-3.5 text-[#00FF00] shrink-0" />
-                  <span>Perfil WhatsApp</span>
+                  <span>Perfil do Chat</span>
                 </button>
 
                 {/* Toggle Frame */}
@@ -323,6 +325,67 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             )}
           </div>
         </div>
+
+        {/* Menu Mobile Dropdown - só celular */}
+        {isMobileMenuOpen && (
+          <>
+            <div className="fixed inset-0 z-40 md:hidden" onClick={() => setIsMobileMenuOpen(false)} />
+            <div className="md:hidden absolute left-0 right-0 top-full z-50 bg-[#0a0a0a] border-b border-[#222] shadow-2xl px-3 py-3 flex flex-col gap-1.5 max-h-[70dvh] overflow-y-auto">
+              <button
+                onClick={() => { setActiveTab('chat'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'chat' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <Smartphone className="w-4 h-4 shrink-0" /> Simulador do Chat X1
+              </button>
+              <button
+                onClick={() => { setActiveTab('builder'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'builder' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <Sliders className="w-4 h-4 shrink-0" /> Configurar Agente <span className="text-[9px] px-1.5 py-0.5 rounded font-black uppercase bg-[#00FF00]/20 text-[#00FF00] border border-[#00FF00]/40">IA</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('orders'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'orders' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" /> Pedidos & Vendas
+              </button>
+              <button
+                onClick={() => { setActiveTab('reverse'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'reverse' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <Cpu className="w-4 h-4 shrink-0" /> Espião Ghost
+              </button>
+              <button
+                onClick={() => { setActiveTab('checkout'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'checkout' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <Zap className="w-4 h-4 shrink-0" /> Gateways de Pagamento
+              </button>
+
+              <div className="border-t border-[#222] mt-1 pt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-0.5 bg-[#121212] p-0.5 rounded-lg border border-[#222]">
+                  {(['pt', 'en', 'es'] as SupportedLanguage[]).map((l) => (
+                    <button
+                      key={l}
+                      onClick={() => handleLanguageChange(l)}
+                      className={`whitespace-nowrap px-2 py-1.5 rounded text-[11px] font-bold transition-all ${language === l ? 'bg-black text-[#00FF00] border border-[#00FF00]/40' : 'text-gray-400'}`}
+                    >
+                      {l === 'pt' ? '🇧🇷 PT' : l === 'en' ? '🇺🇸 EN' : '🇪🇸 ES'}
+                    </button>
+                  ))}
+                </div>
+                {activeTab === 'chat' && (
+                  <button
+                    onClick={() => { setIsProfileModalOpen(true); setIsMobileMenuOpen(false); }}
+                    className="flex items-center gap-1.5 bg-[#121212] border border-[#222] rounded-lg px-3 py-2 text-xs font-bold text-gray-200 active:scale-95"
+                  >
+                    <UserCog className="w-4 h-4 text-[#00FF00]" /> Perfil
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </header>
 
       {/* Main Content Area */}
@@ -336,7 +399,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             <div
               className={`w-full h-full transition-all duration-300 ${
                 isMobileFrame
-                  ? 'max-w-none md:max-w-[420px] max-h-none md:max-h-[860px] rounded-none md:rounded-3xl overflow-hidden shadow-none md:shadow-[0_0_35px_rgba(0,255,0,0.15)] ring-0 md:ring-4 md:ring-[#1a1a1a] border-0 md:border md:border-[#252525]'
+                  ? 'max-w-none md:max-w-[420px] max-h-none md:max-h-[860px] rounded-none overflow-hidden shadow-none md:shadow-[0_0_35px_rgba(0,255,0,0.15)] ring-0 md:ring-4 md:ring-[#1a1a1a] border-0 md:border md:border-[#252525]'
                   : 'max-w-none max-h-none rounded-none'
               }`}
             >
@@ -375,7 +438,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
         {activeTab === 'reverse' && (
           <div className="w-full h-full">
             <ReverseEngineer
-              onImportFlow={handleImportFlow}
+              onUpdateAgentConfig={handleUpdateAgentConfig}
               activeLanguage={language}
               userId={clerkUserId}
             />

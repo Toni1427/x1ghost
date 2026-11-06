@@ -147,6 +147,18 @@ test('Pacote 1 — snapshot rejeita link de checkout malicioso', () => {
 test('Pacote 1 — publicar -> abrir link público -> pedido no preço do servidor', async () => {
   clearMemory();
 
+  // Ambiente de teste: sem backend durável (evita usar BLOB do .env real).
+  const _blob = process.env.BLOB_READ_WRITE_TOKEN;
+  const _sbUrl = process.env.SUPABASE_URL;
+  const _sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.VITE_SUPABASE_URL;
+  delete process.env.SUPABASE_ANON_KEY;
+  delete process.env.VITE_SUPABASE_ANON_KEY;
+
+  try {
   const snapshot = buildSnapshot({
     flow: buildAutonomousFlow(),
     userId: 'seller_pacote1',
@@ -202,6 +214,11 @@ test('Pacote 1 — publicar -> abrir link público -> pedido no preço do servid
   assert.equal(resOrder.body.success, true);
   assert.equal(resOrder.body.order.amountCents, 4700);
   assert.ok(resOrder.body.pix?.brCode, 'Pix manual deve gerar BR Code');
+  } finally {
+    if (_blob !== undefined) process.env.BLOB_READ_WRITE_TOKEN = _blob;
+    if (_sbUrl !== undefined) process.env.SUPABASE_URL = _sbUrl;
+    if (_sbKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = _sbKey;
+  }
 });
 
 test('Pacote 1 — link inexistente retorna 404 e não inventa atendimento', async () => {

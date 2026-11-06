@@ -29,3 +29,10 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Uploads runtime (local dev)
+public/uploads/
+
+# Pastas grandes/temporárias fora do controle de versão
+.rea-hopper-stage-*
+'Engenharia reversa'/

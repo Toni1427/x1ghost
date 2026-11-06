@@ -8,5 +8,950 @@
     "autonomous_checkout_link": "https://checkout.seuproduto.com/mentoria-black",
     "flow": null,
     "updatedAt": "2026-10-30T18:43:13.189Z"
+  },
+  "dev-user": {
+    "userId": "dev-user",
+    "mode": "funnel",
+    "autonomous_prompt": "vendo bolo de pote por apenas 19,90 varios sabores",
+    "autonomous_product_name": "",
+    "autonomous_product_price": "",
+    "autonomous_checkout_link": "",
+    "version": 30,
+    "structured_data": {
+      "product_name": "bolo de pote",
+      "description": "varios sabores",
+      "target_audience": null,
+      "benefits": [],
+      "differentials": [],
+      "pricing": {
+        "cash_price": "19,90",
+        "installments": null,
+        "currency": null,
+        "offers": []
+      },
+      "payment_conditions": [],
+      "delivery": null,
+      "guarantee": null,
+      "refund_policy": null,
+      "faqs": [],
+      "tone_of_voice": "Vendedor",
+      "commercial_restrictions": [],
+      "missing_info": [
+        "target_audience",
+        "benefits",
+        "differentials",
+        "installments",
+        "currency",
+        "payment_conditions",
+        "delivery",
+        "guarantee",
+        "refund_policy",
+        "faqs",
+        "commercial_restrictions"
+      ],
+      "conflicts": []
+    },
+    "validation_status": "valid",
+    "conflicts": [],
+    "missing_info": [
+      "target_audience",
+      "benefits",
+      "differentials",
+      "installments",
+      "currency",
+      "payment_conditions",
+      "delivery",
+      "guarantee",
+      "refund_policy",
+      "faqs",
+      "commercial_restrictions"
+    ],
+    "active_config": {
+      "version": 29,
+      "activated_at": "2026-11-04T04:07:58.533Z",
+      "product_name": "",
+      "raw_text": "vendo bolo de pote por apenas 19,90 varios sabores",
+      "checkout_link": "",
+      "structured_data": {
+        "product_name": "bolo de pote",
+        "description": "varios sabores",
+        "target_audience": null,
+        "benefits": [],
+        "differentials": [],
+        "pricing": {
+          "cash_price": "19,90",
+          "installments": null,
+          "currency": null,
+          "offers": []
+        },
+        "payment_conditions": [],
+        "delivery": null,
+        "guarantee": null,
+        "refund_policy": null,
+        "faqs": [],
+        "tone_of_voice": "Comercial",
+        "commercial_restrictions": [],
+        "missing_info": [
+          "target_audience",
+          "benefits",
+          "differentials",
+          "pricing.installments",
+          "pricing.currency",
+          "pricing.offers",
+          "payment_conditions",
+          "delivery",
+          "guarantee",
+          "refund_policy",
+          "faqs",
+          "commercial_restrictions"
+        ],
+        "conflicts": []
+      },
+      "validation_status": "valid"
+    },
+    "flow": {
+      "id": "flow_x1_ghost_global",
+      "name": "Funil Alta Conversão - X1 GHOST",
+      "mode": "funnel",
+      "autonomous_prompt": "vendo bolo de pote por apenas 19,90 varios sabores",
+      "autonomous_product_name": "",
+      "autonomous_product_price": "",
+      "autonomous_checkout_link": "",
+      "attendant": {
+        "name": "Atendimento Comercial",
+        "avatarUrl": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop",
+        "verifiedBadge": true,
+        "isBusinessAccount": true,
+        "statusType": "online",
+        "lastSeenTime": "hoje às 14:32",
+        "description": "Atendimento virtual comercial",
+        "onlineStatusText": {
+          "pt": "online",
+          "en": "online",
+          "es": "en línea"
+        }
+      },
+      "public_slug": "meu-atendimento",
+      "published_status": "active",
+      "startNodeId": "node_1_greeting_audio",
+      "nodes": {
+        "node_1_greeting_audio": {
+          "id": "node_1_greeting_audio",
+          "type": "text",
+          "delayBeforeMs": 800,
+          "content": {
+            "pt": "Olá! Tudo bem? Como posso te ajudar hoje?",
+            "en": "Hi! All good? How can I help you today?",
+            "es": "¡Hola! ¿Todo bien? ¿En qué puedo ayudarte hoy?"
+          },
+          "nextNodeId": "node_2_intro_text"
+        },
+        "node_2_intro_text": {
+          "id": "node_2_intro_text",
+          "type": "text",
+          "delayBeforeMs": 2200,
+          "content": {
+            "pt": "Antes de eu te passar os detalhes do método, me diz uma coisa: qual é o seu principal objetivo agora?",
+            "en": "Before diving into the method details, tell me one thing: what is your main goal right now?",
+            "es": "Antes de darte los detalles del método, cuéntame algo: ¿cuál es tu objetivo principal en este momento?"
+          },
+          "options": [
+            {
+              "id": "opt_1",
+              "label": {
+                "pt": "🚀 Começar do zero e ter resultados rápidos",
+                "en": "🚀 Start from scratch and get fast results",
+                "es": "🚀 Empezar desde cero y obtener resultados rápidos"
+              },
+              "nextNodeId": "node_3_validation"
+            },
+            {
+              "id": "opt_2",
+              "label": {
+                "pt": "📈 Já tenho experiência mas quero escalar",
+                "en": "📈 Already experienced, looking to scale up",
+                "es": "📈 Ya tengo experiencia pero busco escalar"
+              },
+              "nextNodeId": "node_3_validation"
+            }
+          ]
+        },
+        "node_3_validation": {
+          "id": "node_3_validation",
+          "type": "text",
+          "delayBeforeMs": 2000,
+          "content": {
+            "pt": "Perfeito! É exatamente para isso que nosso treinamento foi desenvolvido. Olha só o que preparamos para você:",
+            "en": "Perfect! That is precisely what our training program was engineered for. Take a look at what we prepared:",
+            "es": "¡Perfecto! Para eso exactamente fue diseñado nuestro entrenamiento. Mira lo que preparamos para ti:"
+          },
+          "nextNodeId": "node_4_audio_pitch"
+        },
+        "node_4_audio_pitch": {
+          "id": "node_4_audio_pitch",
+          "type": "audio",
+          "delayBeforeMs": 2800,
+          "audioDurationSeconds": 11,
+          "mediaUrl": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+          "mediaUrls": {
+            "pt": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+            "en": "/audios/audio_pitch_en-US_1793232539201.wav",
+            "es": "/audios/audio_pitch_es-ES_1793232573181.wav"
+          },
+          "audioDurations": {
+            "pt": 11,
+            "en": 7,
+            "es": 6
+          },
+          "content": {
+            "pt": "Escute este áudio com atenção. Estou liberando uma condição exclusiva para quem está aqui hoje.",
+            "en": "Listen to this audio closely. I am opening an exclusive spot for everyone joining us today.",
+            "es": "Escucha este audio con mucha atención. Estoy abriendo una condición especial exclusiva hoy."
+          },
+          "nextNodeId": "node_5_social_proof"
+        },
+        "node_5_social_proof": {
+          "id": "node_5_social_proof",
+          "type": "image",
+          "delayBeforeMs": 2200,
+          "mediaUrl": "https://images.unsplash.com/photo-1551836022-d5d88e9218df?q=80&w=800&auto=format&fit=crop",
+          "content": {
+            "pt": "Mais de 1.400 alunos já aplicaram esse mesmo passo a passo nos últimos 30 dias com suporte total.",
+            "en": "Over 1,400 students have implemented this exact roadmap over the past 30 days with full mentorship.",
+            "es": "Más de 1,400 alumnos han aplicado este mismo método paso a paso en los últimos 30 días."
+          },
+          "nextNodeId": "node_6_checkout_offer"
+        },
+        "node_6_checkout_offer": {
+          "id": "node_6_checkout_offer",
+          "type": "checkout",
+          "delayBeforeMs": 2500,
+          "content": {
+            "pt": "⚡ ACESSO IMEDIATO LIBERADO COM DESCONTO EXCLUSIVO!\n\n✅ Acesso vitalício à plataforma\n✅ Suporte VIP no WhatsApp\n✅ Garantia blindada de 7 dias ou seu dinheiro de volta.",
+            "en": "⚡ INSTANT ACCESS UNLOCKED WITH EXCLUSIVE DISCOUNT!\n\n✅ Lifetime access to the platform\n✅ VIP WhatsApp Support\n✅ 7-day unconditional money-back guarantee.",
+            "es": "⚡ ¡ACCESO INMEDIATO HABILITADO CON DESCUENTO EXCLUSIVO!\n\n✅ Acceso vitalicio a la plataforma\n✅ Soporte VIP por WhatsApp\n✅ Garantía incondicional de 7 días o tu dinero de vuelta."
+          },
+          "checkoutOffer": {
+            "checkoutUrl": "https://checkout.seuproduto.com",
+            "buttonText": {
+              "pt": "GARANTIR MINHA VAGA COM DESCONTO",
+              "en": "SECURE MY SPOT NOW",
+              "es": "ASEGURAR MI LUGAR AHORA"
+            },
+            "openInModal": true
+          },
+          "nextNodeId": "node_7_pdf_delivery"
+        },
+        "node_7_pdf_delivery": {
+          "id": "node_7_pdf_delivery",
+          "type": "file",
+          "delayBeforeMs": 1600,
+          "content": {
+            "pt": "🎉 Parabéns pela sua decisão! Seu acesso exclusivo já está 100% liberado. Baixe o seu Guia Completo em PDF no botão abaixo:",
+            "en": "🎉 Congratulations on your decision! Your exclusive access is 100% ready. Download your complete PDF Guide below:",
+            "es": "🎉 ¡Felicitaciones por tu decisión! Tu acceso exclusivo ya está habilitado. Descarga tu Guía completa en PDF abajo:"
+          },
+          "fileData": {
+            "fileName": "Guia_Pratico_Alta_Performance_X1_Ghost.pdf",
+            "fileSizeFormatted": "3.8 MB",
+            "fileUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+            "pageCount": 34
+          }
+        }
+      },
+      "agent_structured_data": {
+        "product_name": "bolo de pote",
+        "description": "varios sabores",
+        "target_audience": null,
+        "benefits": [],
+        "differentials": [],
+        "pricing": {
+          "cash_price": "19,90",
+          "installments": null,
+          "currency": null,
+          "offers": []
+        },
+        "payment_conditions": [],
+        "delivery": null,
+        "guarantee": null,
+        "refund_policy": null,
+        "faqs": [],
+        "tone_of_voice": "Comercial",
+        "commercial_restrictions": [],
+        "missing_info": [
+          "target_audience",
+          "benefits",
+          "differentials",
+          "pricing.installments",
+          "pricing.currency",
+          "pricing.offers",
+          "payment_conditions",
+          "delivery",
+          "guarantee",
+          "refund_policy",
+          "faqs",
+          "commercial_restrictions"
+        ],
+        "conflicts": []
+      },
+      "agent_active_config": {
+        "version": 29,
+        "activated_at": "2026-11-04T04:07:58.533Z",
+        "product_name": "",
+        "raw_text": "vendo bolo de pote por apenas 19,90 varios sabores",
+        "checkout_link": "",
+        "structured_data": {
+          "product_name": "bolo de pote",
+          "description": "varios sabores",
+          "target_audience": null,
+          "benefits": [],
+          "differentials": [],
+          "pricing": {
+            "cash_price": "19,90",
+            "installments": null,
+            "currency": null,
+            "offers": []
+          },
+          "payment_conditions": [],
+          "delivery": null,
+          "guarantee": null,
+          "refund_policy": null,
+          "faqs": [],
+          "tone_of_voice": "Comercial",
+          "commercial_restrictions": [],
+          "missing_info": [
+            "target_audience",
+            "benefits",
+            "differentials",
+            "pricing.installments",
+            "pricing.currency",
+            "pricing.offers",
+            "payment_conditions",
+            "delivery",
+            "guarantee",
+            "refund_policy",
+            "faqs",
+            "commercial_restrictions"
+          ],
+          "conflicts": []
+        },
+        "validation_status": "valid"
+      },
+      "agent_version": 29,
+      "defaultFunnelLanguage": "pt",
+      "payment_config": {
+        "enabledMethods": [
+          "pix_manual"
+        ],
+        "defaultMethod": "pix_manual",
+        "externalLink": {
+          "enabled": false,
+          "url": "",
+          "deliveryByCheckout": false
+        },
+        "pixManual": {
+          "enabled": true,
+          "keyType": "email",
+          "keyValue": "",
+          "receiverName": "Atendimento Comercial",
+          "allowProofUpload": true
+        },
+        "integratedProvider": {
+          "enabled": false,
+          "provider": "generic",
+          "status": "not_configured",
+          "webhookUrl": "",
+          "autoPdfDelivery": false
+        },
+        "delivery": {
+          "type": "digital_file"
+        }
+      },
+      "funnel_version": 2,
+      "funnel_active_config": {
+        "version": 2,
+        "activated_at": "2026-11-04T04:08:59.378Z",
+        "startNodeId": "node_1_greeting_audio",
+        "nodes": {
+          "node_1_greeting_audio": {
+            "id": "node_1_greeting_audio",
+            "type": "text",
+            "delayBeforeMs": 800,
+            "content": {
+              "pt": "Olá! Tudo bem? Como posso te ajudar hoje?",
+              "en": "Hi! All good? How can I help you today?",
+              "es": "¡Hola! ¿Todo bien? ¿En qué puedo ayudarte hoy?"
+            },
+            "nextNodeId": "node_2_intro_text"
+          },
+          "node_2_intro_text": {
+            "id": "node_2_intro_text",
+            "type": "text",
+            "delayBeforeMs": 2200,
+            "content": {
+              "pt": "Antes de eu te passar os detalhes do método, me diz uma coisa: qual é o seu principal objetivo agora?",
+              "en": "Before diving into the method details, tell me one thing: what is your main goal right now?",
+              "es": "Antes de darte los detalles del método, cuéntame algo: ¿cuál es tu objetivo principal en este momento?"
+            },
+            "options": [
+              {
+                "id": "opt_1",
+                "label": {
+                  "pt": "🚀 Começar do zero e ter resultados rápidos",
+                  "en": "🚀 Start from scratch and get fast results",
+                  "es": "🚀 Empezar desde cero y obtener resultados rápidos"
+                },
+                "nextNodeId": "node_3_validation"
+              },
+              {
+                "id": "opt_2",
+                "label": {
+                  "pt": "📈 Já tenho experiência mas quero escalar",
+                  "en": "📈 Already experienced, looking to scale up",
+                  "es": "📈 Ya tengo experiencia pero busco escalar"
+                },
+                "nextNodeId": "node_3_validation"
+              }
+            ]
+          },
+          "node_3_validation": {
+            "id": "node_3_validation",
+            "type": "text",
+            "delayBeforeMs": 2000,
+            "content": {
+              "pt": "Perfeito! É exatamente para isso que nosso treinamento foi desenvolvido. Olha só o que preparamos para você:",
+              "en": "Perfect! That is precisely what our training program was engineered for. Take a look at what we prepared:",
+              "es": "¡Perfecto! Para eso exactamente fue diseñado nuestro entrenamiento. Mira lo que preparamos para ti:"
+            },
+            "nextNodeId": "node_4_audio_pitch"
+          },
+          "node_4_audio_pitch": {
+            "id": "node_4_audio_pitch",
+            "type": "audio",
+            "delayBeforeMs": 2800,
+            "audioDurationSeconds": 11,
+            "mediaUrl": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+            "mediaUrls": {
+              "pt": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+              "en": "/audios/audio_pitch_en-US_1793232539201.wav",
+              "es": "/audios/audio_pitch_es-ES_1793232573181.wav"
+            },
+            "audioDurations": {
+              "pt": 11,
+              "en": 7,
+              "es": 6
+            },
+            "content": {
+              "pt": "Escute este áudio com atenção. Estou liberando uma condição exclusiva para quem está aqui hoje.",
+              "en": "Listen to this audio closely. I am opening an exclusive spot for everyone joining us today.",
+              "es": "Escucha este audio con mucha atención. Estoy abriendo una condición especial exclusiva hoy."
+            },
+            "nextNodeId": "node_5_social_proof"
+          },
+          "node_5_social_proof": {
+            "id": "node_5_social_proof",
+            "type": "image",
+            "delayBeforeMs": 2200,
+            "mediaUrl": "https://images.unsplash.com/photo-1551836022-d5d88e9218df?q=80&w=800&auto=format&fit=crop",
+            "content": {
+              "pt": "Mais de 1.400 alunos já aplicaram esse mesmo passo a passo nos últimos 30 dias com suporte total.",
+              "en": "Over 1,400 students have implemented this exact roadmap over the past 30 days with full mentorship.",
+              "es": "Más de 1,400 alumnos han aplicado este mismo método paso a paso en los últimos 30 días."
+            },
+            "nextNodeId": "node_6_checkout_offer"
+          },
+          "node_6_checkout_offer": {
+            "id": "node_6_checkout_offer",
+            "type": "checkout",
+            "delayBeforeMs": 2500,
+            "content": {
+              "pt": "⚡ ACESSO IMEDIATO LIBERADO COM DESCONTO EXCLUSIVO!\n\n✅ Acesso vitalício à plataforma\n✅ Suporte VIP no WhatsApp\n✅ Garantia blindada de 7 dias ou seu dinheiro de volta.",
+              "en": "⚡ INSTANT ACCESS UNLOCKED WITH EXCLUSIVE DISCOUNT!\n\n✅ Lifetime access to the platform\n✅ VIP WhatsApp Support\n✅ 7-day unconditional money-back guarantee.",
+              "es": "⚡ ¡ACCESO INMEDIATO HABILITADO CON DESCUENTO EXCLUSIVO!\n\n✅ Acceso vitalicio a la plataforma\n✅ Soporte VIP por WhatsApp\n✅ Garantía incondicional de 7 días o tu dinero de vuelta."
+            },
+            "checkoutOffer": {
+              "checkoutUrl": "https://checkout.seuproduto.com",
+              "buttonText": {
+                "pt": "GARANTIR MINHA VAGA COM DESCONTO",
+                "en": "SECURE MY SPOT NOW",
+                "es": "ASEGURAR MI LUGAR AHORA"
+              },
+              "openInModal": true
+            },
+            "nextNodeId": "node_7_pdf_delivery"
+          },
+          "node_7_pdf_delivery": {
+            "id": "node_7_pdf_delivery",
+            "type": "file",
+            "delayBeforeMs": 1600,
+            "content": {
+              "pt": "🎉 Parabéns pela sua decisão! Seu acesso exclusivo já está 100% liberado. Baixe o seu Guia Completo em PDF no botão abaixo:",
+              "en": "🎉 Congratulations on your decision! Your exclusive access is 100% ready. Download your complete PDF Guide below:",
+              "es": "🎉 ¡Felicitaciones por tu decisión! Tu acceso exclusivo ya está habilitado. Descarga tu Guía completa en PDF abajo:"
+            },
+            "fileData": {
+              "fileName": "Guia_Pratico_Alta_Performance_X1_Ghost.pdf",
+              "fileSizeFormatted": "3.8 MB",
+              "fileUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+              "pageCount": 34
+            }
+          }
+        },
+        "defaultLanguage": "pt"
+      },
+      "funnel_validation_status": "valid"
+    },
+    "updatedAt": "2026-11-04T04:09:06.763Z"
+  },
+  "user_3LNi8uECCFGzfqjTOIpJm9a6JzC": {
+    "userId": "user_3LNi8uECCFGzfqjTOIpJm9a6JzC",
+    "mode": "funnel",
+    "autonomous_prompt": "Olá meus amores vamos vender muito morangos por apenas 29,99 a caixa",
+    "autonomous_product_name": "",
+    "autonomous_product_price": "",
+    "autonomous_checkout_link": "https://nubank.com.br/cobrar/1cylty/6ae91fd4-eb0e-4e47-8abe-fc37258c6fcc",
+    "version": 8,
+    "structured_data": {
+      "product_name": "morangos",
+      "description": "morangos por apenas 29,99 a caixa",
+      "target_audience": "meus amores",
+      "benefits": [],
+      "differentials": [],
+      "pricing": {
+        "cash_price": "29,99",
+        "installments": null,
+        "currency": null,
+        "offers": [
+          "29,99 a caixa"
+        ]
+      },
+      "payment_conditions": [],
+      "delivery": null,
+      "guarantee": null,
+      "refund_policy": null,
+      "faqs": [],
+      "tone_of_voice": "friendly, enthusiastic, informal",
+      "commercial_restrictions": [],
+      "missing_info": [
+        "benefits",
+        "differentials",
+        "installments",
+        "currency",
+        "payment_conditions",
+        "delivery",
+        "guarantee",
+        "refund_policy",
+        "faqs",
+        "commercial_restrictions"
+      ],
+      "conflicts": []
+    },
+    "validation_status": "valid",
+    "conflicts": [],
+    "missing_info": [
+      "benefits",
+      "differentials",
+      "installments",
+      "currency",
+      "payment_conditions",
+      "delivery",
+      "guarantee",
+      "refund_policy",
+      "faqs",
+      "commercial_restrictions"
+    ],
+    "active_config": {
+      "version": 7,
+      "activated_at": "2026-11-04T03:02:14.473Z",
+      "product_name": "",
+      "raw_text": "Olá meus amores vamos vender muito morangos por apenas 29,99 a caixa",
+      "checkout_link": "https://nubank.com.br/cobrar/1cylty/6ae91fd4-eb0e-4e47-8abe-fc37258c6fcc",
+      "structured_data": {
+        "product_name": "Morangos",
+        "description": "Morangos, vendidos por caixa.",
+        "target_audience": null,
+        "benefits": [],
+        "differentials": [],
+        "pricing": {
+          "cash_price": "29,99",
+          "installments": null,
+          "currency": null,
+          "offers": [
+            "Preço de 29,99 por caixa"
+          ]
+        },
+        "payment_conditions": [],
+        "delivery": null,
+        "guarantee": null,
+        "refund_policy": null,
+        "faqs": [],
+        "tone_of_voice": "Informal, amigável e entusiasmado",
+        "commercial_restrictions": [],
+        "missing_info": [
+          "Público-alvo",
+          "Benefícios do produto",
+          "Diferenciais do produto",
+          "Condições de parcelamento",
+          "Moeda do preço",
+          "Outras condições de pagamento",
+          "Informações de entrega",
+          "Garantia do produto",
+          "Política de reembolso",
+          "Restrições comerciais"
+        ],
+        "conflicts": []
+      },
+      "validation_status": "valid"
+    },
+    "flow": {
+      "id": "flow_x1_ghost_global",
+      "name": "Funil Alta Conversão - X1 GHOST",
+      "mode": "funnel",
+      "autonomous_prompt": "Olá meus amores vamos vender muito morangos por apenas 29,99 a caixa",
+      "autonomous_product_name": "",
+      "autonomous_product_price": "",
+      "autonomous_checkout_link": "https://nubank.com.br/cobrar/1cylty/6ae91fd4-eb0e-4e47-8abe-fc37258c6fcc",
+      "attendant": {
+        "name": "Valle play",
+        "avatarUrl": "/logo.png",
+        "verifiedBadge": true,
+        "isBusinessAccount": true,
+        "statusType": "online",
+        "lastSeenTime": "hoje às 14:32",
+        "description": "Atendimento virtual comercial",
+        "onlineStatusText": {
+          "pt": "online",
+          "en": "online",
+          "es": "en línea"
+        }
+      },
+      "public_slug": "meu-atendimento",
+      "published_status": "active",
+      "startNodeId": "node_1_greeting_audio",
+      "nodes": {
+        "node_1_greeting_audio": {
+          "id": "node_1_greeting_audio",
+          "type": "audio",
+          "delayBeforeMs": 1400,
+          "audioDurationSeconds": 6,
+          "mediaUrl": "/audios/audio_greeting_pt-BR_1793232516844.wav",
+          "mediaUrls": {
+            "pt": "/audios/audio_greeting_pt-BR_1793232516844.wav",
+            "en": "/audios/audio_greeting_en-US_1793232523001.wav",
+            "es": "/audios/audio_greeting_es-ES_1793232527502.wav"
+          },
+          "audioDurations": {
+            "pt": 6,
+            "en": 13,
+            "es": 6
+          },
+          "content": {
+            "pt": "Olá! Que bom te ver aqui. Gravei esse áudio rapidinho para te explicar como funciona.",
+            "en": "Hey there! Great to meet you. I recorded this quick audio note to explain how it works.",
+            "es": "¡Hola! Qué gusto saludarte. Te grabé este audio rápido para explicarte cómo funciona."
+          },
+          "nextNodeId": "node_2_intro_text"
+        },
+        "node_2_intro_text": {
+          "id": "node_2_intro_text",
+          "type": "text",
+          "delayBeforeMs": 2200,
+          "content": {
+            "pt": "Antes de eu te passar os detalhes do método, me diz uma coisa: qual é o seu principal objetivo agora?",
+            "en": "Before diving into the method details, tell me one thing: what is your main goal right now?",
+            "es": "Antes de darte los detalles del método, cuéntame algo: ¿cuál es tu objetivo principal en este momento?"
+          },
+          "options": [
+            {
+              "id": "opt_1",
+              "label": {
+                "pt": "🚀 Começar do zero e ter resultados rápidos",
+                "en": "🚀 Start from scratch and get fast results",
+                "es": "🚀 Empezar desde cero y obtener resultados rápidos"
+              },
+              "nextNodeId": "node_3_validation"
+            },
+            {
+              "id": "opt_2",
+              "label": {
+                "pt": "📈 Já tenho experiência mas quero escalar",
+                "en": "📈 Already experienced, looking to scale up",
+                "es": "📈 Ya tengo experiencia pero busco escalar"
+              },
+              "nextNodeId": "node_3_validation"
+            }
+          ]
+        },
+        "node_1793761234770_cibr": {
+          "id": "node_1793761234770_cibr",
+          "type": "audio",
+          "delayBeforeMs": 2800,
+          "audioDurationSeconds": 11,
+          "mediaUrl": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+          "mediaUrls": {
+            "pt": "/audios/audio_pitch_pt-BR_1793232533974.wav",
+            "en": "/audios/audio_pitch_en-US_1793232539201.wav",
+            "es": "/audios/audio_pitch_es-ES_1793232573181.wav"
+          },
+          "audioDurations": {
+            "pt": 11,
+            "en": 7,
+            "es": 6
+          },
+          "content": {
+            "pt": "Escute este áudio com atenção. Estou liberando uma condição exclusiva para quem está aqui hoje.",
+            "en": "Listen to this audio closely. I am opening an exclusive spot for everyone joining us today.",
+            "es": "Escucha este audio con mucha atención. Estoy abriendo una condición especial exclusiva hoy."
+          },
+          "nextNodeId": "node_5_social_proof",
+          "customName": "AUDIO (Cópia)"
+        },
+        "node_5_social_proof": {
+          "id": "node_5_social_proof",
+          "type": "image",
+          "delayBeforeMs": 2200,
+          "mediaUrl": "https://images.unsplash.com/photo-1551836022-d5d88e9218df?q=80&w=800&auto=format&fit=crop",
+          "content": {
+            "pt": "Mais de 1.400 alunos já aplicaram esse mesmo passo a passo nos últimos 30 dias com suporte total.",
+            "en": "Over 1,400 students have implemented this exact roadmap over the past 30 days with full mentorship.",
+            "es": "Más de 1,400 alumnos han aplicado este mismo método paso a paso en los últimos 30 días."
+          },
+          "nextNodeId": "node_6_checkout_offer"
+        },
+        "node_6_checkout_offer": {
+          "id": "node_6_checkout_offer",
+          "type": "checkout",
+          "delayBeforeMs": 2500,
+          "content": {
+            "pt": "⚡ ACESSO IMEDIATO LIBERADO COM DESCONTO EXCLUSIVO!\n\n✅ Acesso vitalício à plataforma\n✅ Suporte VIP no WhatsApp\n✅ Garantia blindada de 7 dias ou seu dinheiro de volta.",
+            "en": "⚡ INSTANT ACCESS UNLOCKED WITH EXCLUSIVE DISCOUNT!\n\n✅ Lifetime access to the platform\n✅ VIP WhatsApp Support\n✅ 7-day unconditional money-back guarantee.",
+            "es": "⚡ ¡ACCESO INMEDIATO HABILITADO CON DESCUENTO EXCLUSIVO!\n\n✅ Acceso vitalicio a la plataforma\n✅ Soporte VIP por WhatsApp\n✅ Garantía incondicional de 7 días o tu dinero de vuelta."
+          },
+          "checkoutOffer": {
+            "checkoutUrl": "https://checkout.seuproduto.com",
+            "buttonText": {
+              "pt": "GARANTIR MINHA VAGA COM DESCONTO",
+              "en": "SECURE MY SPOT NOW",
+              "es": "ASEGURAR MI LUGAR AHORA"
+            },
+            "openInModal": true
+          },
+          "nextNodeId": "node_7_pdf_delivery"
+        },
+        "node_7_pdf_delivery": {
+          "id": "node_7_pdf_delivery",
+          "type": "file",
+          "delayBeforeMs": 1600,
+          "content": {
+            "pt": "🎉 Parabéns pela sua decisão! Seu acesso exclusivo já está 100% liberado. Baixe o seu Guia Completo em PDF no botão abaixo:",
+            "en": "🎉 Congratulations on your decision! Your exclusive access is 100% ready. Download your complete PDF Guide below:",
+            "es": "🎉 ¡Felicitaciones por tu decisión! Tu acceso exclusivo ya está habilitado. Descarga tu Guía completa en PDF abajo:"
+          },
+          "fileData": {
+            "fileName": "Guia_Pratico_Alta_Performance_X1_Ghost.pdf",
+            "fileSizeFormatted": "3.8 MB",
+            "fileUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+            "pageCount": 34
+          }
+        },
+        "node_1793761226813": {
+          "id": "node_1793761226813",
+          "type": "image",
+          "advanceRule": "auto",
+          "delayBeforeSeconds": 1.5,
+          "delayBeforeMs": 1500,
+          "fallbackPolicy": "text_alternative",
+          "content": {
+            "pt": "Nova mensagem...",
+            "en": "New message...",
+            "es": "Nuevo mensaje..."
+          }
+        },
+        "node_1793761228698": {
+          "id": "node_1793761228698",
+          "type": "file",
+          "advanceRule": "auto",
+          "delayBeforeSeconds": 1.5,
+          "delayBeforeMs": 1500,
+          "fallbackPolicy": "text_alternative",
+          "content": {
+            "pt": "🎉 Parabéns pelo seu acesso! Baixe o seu arquivo PDF no botão abaixo:",
+            "en": "🎉 Congratulations on your order! Download your PDF below:",
+            "es": "🎉 ¡Felicitaciones por tu compra! Descarga tu archivo PDF abajo:"
+          },
+          "fileData": {
+            "fileName": "Guia_Exclusivo_X1_Ghost.pdf",
+            "fileSizeFormatted": "2.4 MB",
+            "fileUrl": "",
+            "pageCount": 20
+          }
+        },
+        "node_1793761250808": {
+          "id": "node_1793761250808",
+          "type": "checkout",
+          "advanceRule": "auto",
+          "delayBeforeSeconds": 1.5,
+          "delayBeforeMs": 1500,
+          "fallbackPolicy": "text_alternative",
+          "content": {
+            "pt": "Clique no botão abaixo para garantir sua vaga com desconto especial:",
+            "en": "Click the button below to secure your spot with discount:",
+            "es": "Haz clic en el botón de abajo para asegurar tu lugar con descuento:"
+          },
+          "checkoutOffer": {
+            "checkoutUrl": "",
+            "buttonText": {
+              "pt": "Garantir Minha Vaga",
+              "en": "Get Instant Access",
+              "es": "Obtener Acceso Inmediato"
+            }
+          }
+        },
+        "node_1793761252025": {
+          "id": "node_1793761252025",
+          "type": "text",
+          "advanceRule": "auto",
+          "delayBeforeSeconds": 1.5,
+          "delayBeforeMs": 1500,
+          "fallbackPolicy": "text_alternative",
+          "content": {
+            "pt": "Nova mensagem...",
+            "en": "New message...",
+            "es": "Nuevo mensaje..."
+          }
+        },
+        "node_1793761253866": {
+          "id": "node_1793761253866",
+          "type": "audio",
+          "advanceRule": "auto",
+          "delayBeforeSeconds": 1.5,
+          "delayBeforeMs": 1500,
+          "fallbackPolicy": "text_alternative",
+          "content": {
+            "pt": "Olá! Estou enviando este áudio com os detalhes.",
+            "en": "Hello! I am sending this audio message with details.",
+            "es": "¡Hola! Te envío este audio con todos los detalles."
+          },
+          "textAlternative": {
+            "pt": "Olá! Ouça o áudio acima para mais detalhes.",
+            "en": "Hello! Please listen to the audio above for more details.",
+            "es": "¡Hola! Escucha el audio arriba para más detalles."
+          }
+        }
+      },
+      "agent_structured_data": {
+        "product_name": "morangos",
+        "description": null,
+        "target_audience": null,
+        "benefits": [],
+        "differentials": [],
+        "pricing": {
+          "cash_price": "29,99",
+          "installments": null,
+          "currency": null,
+          "offers": [
+            "Preço de 29,99 a caixa"
+          ]
+        },
+        "payment_conditions": [],
+        "delivery": null,
+        "guarantee": null,
+        "refund_policy": null,
+        "faqs": [],
+        "tone_of_voice": "Amigável, entusiasmado, informal",
+        "commercial_restrictions": [],
+        "missing_info": [
+          "Descrição do produto",
+          "Público-alvo",
+          "Benefícios do produto",
+          "Diferenciais do produto",
+          "Condições de parcelamento",
+          "Moeda do preço",
+          "Condições de pagamento",
+          "Informações de entrega",
+          "Garantia do produto",
+          "Política de reembolso",
+          "Perguntas frequentes (FAQs)",
+          "Restrições comerciais"
+        ],
+        "conflicts": []
+      },
+      "agent_active_config": {
+        "version": 4,
+        "activated_at": "2026-11-04T02:55:58.667Z",
+        "product_name": "",
+        "raw_text": "Olá meus amores vamos vender muito morangos por apenas 29,99 a caixa",
+        "checkout_link": "",
+        "structured_data": {
+          "product_name": "morangos",
+          "description": null,
+          "target_audience": null,
+          "benefits": [],
+          "differentials": [],
+          "pricing": {
+            "cash_price": "29,99",
+            "installments": null,
+            "currency": null,
+            "offers": [
+              "Preço de 29,99 a caixa"
+            ]
+          },
+          "payment_conditions": [],
+          "delivery": null,
+          "guarantee": null,
+          "refund_policy": null,
+          "faqs": [],
+          "tone_of_voice": "Amigável, entusiasmado, informal",
+          "commercial_restrictions": [],
+          "missing_info": [
+            "Descrição do produto",
+            "Público-alvo",
+            "Benefícios do produto",
+            "Diferenciais do produto",
+            "Condições de parcelamento",
+            "Moeda do preço",
+            "Condições de pagamento",
+            "Informações de entrega",
+            "Garantia do produto",
+            "Política de reembolso",
+            "Perguntas frequentes (FAQs)",
+            "Restrições comerciais"
+          ],
+          "conflicts": []
+        },
+        "validation_status": "valid"
+      },
+      "agent_version": 4,
+      "defaultFunnelLanguage": "pt",
+      "payment_config": {
+        "enabledMethods": [
+          "external_link"
+        ],
+        "defaultMethod": "external_link",
+        "externalLink": {
+          "enabled": true,
+          "url": "https://nubank.com.br/cobrar/1cylty/6ae91fd4-eb0e-4e47-8abe-fc37258c6fcc",
+          "deliveryByCheckout": false
+        },
+        "pixManual": {
+          "enabled": false,
+          "keyType": "email",
+          "keyValue": "",
+          "receiverName": "Atendimento Comercial",
+          "allowProofUpload": true
+        },
+        "integratedProvider": {
+          "enabled": false,
+          "provider": "generic",
+          "status": "not_configured",
+          "webhookUrl": "",
+          "autoPdfDelivery": false
+        },
+        "delivery": {
+          "type": "digital_file"
+        }
+      }
+    },
+    "updatedAt": "2026-11-04T03:05:08.448Z"
   }
 }

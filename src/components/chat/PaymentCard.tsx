@@ -42,6 +42,7 @@ export interface PaymentCardProps {
   } | null;
   proofUploaded?: boolean;
   onOpenProofModal?: () => void;
+  onOpenCheckout?: () => void;
   onCheckStatus?: () => void;
   isCheckingStatus?: boolean;
 }
@@ -60,6 +61,7 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
   deliveryPayload,
   proofUploaded,
   onOpenProofModal,
+  onOpenCheckout,
   onCheckStatus,
   isCheckingStatus,
 }) => {
@@ -322,15 +324,25 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                 </p>
 
                 {externalCheckoutUrl ? (
-                  <a
-                    href={externalCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
-                  >
-                    <span>Ir para Checkout Seguro</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  onOpenCheckout ? (
+                    <button
+                      onClick={onOpenCheckout}
+                      className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
+                    >
+                      <span>Ir para Checkout Seguro</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <a
+                      href={externalCheckoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
+                    >
+                      <span>Ir para Checkout Seguro</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )
                 ) : (
                   <div className="p-3 bg-[#111b21] border border-red-500/30 rounded-lg text-xs text-red-400">
                     Link de checkout externo não configurado pelo vendedor.

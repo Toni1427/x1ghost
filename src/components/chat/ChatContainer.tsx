@@ -3,7 +3,6 @@ import { FlowConfig, FlowNode, ChoiceOption, SupportedLanguage } from '../../typ
 import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChoiceButtons } from './ChoiceButtons';
-import { AudioRecorder } from './AudioRecorder';
 import { CheckoutModal } from './CheckoutModal';
 import { PaymentSuccessModal } from './PaymentSuccessModal';
 import { PaymentCard } from './PaymentCard';
@@ -16,7 +15,7 @@ import {
   appendBuyerMessage,
   isMessageProcessed,
 } from '../../lib/buyerSession';
-import { Lock, Send, Sparkles, Sliders, ArrowDown } from 'lucide-react';
+import { Lock, Send, Sparkles, Sliders, ArrowDown, Smile, Mic, Paperclip } from 'lucide-react';
 import type { Order } from '../../types';
 
 interface ChatMessageItem {
@@ -58,20 +57,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(flow.startNodeId);
-  const [headerStatus, setHeaderStatus] = useState<'online' | 'typing' | 'recording'>('online');
-  const [hasStarted, setHasStarted] = useState(false);
+  const [headerStatus, setHeaderStatus] = useState<'online' | 'typing'>('online');
+  const [hasStarted, setHasStarted] = useState(true); // IA autônoma atende direto — caixa de digitação sempre disponível
   const [activeOptions, setActiveOptions] = useState<ChoiceOption[] | null>(null);
-  const [isWaitingReply, setIsWaitingReply] = useState(false);
-  const [pendingNextNodeId, setPendingNextNodeId] = useState<string | null>(null);
-  const [isFunnelEnded, setIsFunnelEnded] = useState(false);
 
   // User input state for interactive AI questions
   const [inputText, setInputText] = useState('');
+  const [showEmoji, setShowEmoji] = useState(false);
   const [isAiResponding, setIsAiResponding] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  const recognitionRef = useRef<any>(null);
-  const audioFileInputRef = useRef<HTMLInputElement>(null);
 
   // Modals state
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -231,7 +224,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     return () => window.removeEventListener('x1_payment_approved', handleWebhookPayment);
   }, [flow]);
 
-  // Step Execution Engine (Modo Funil Tradicional & Inicialização Autônoma)
+  // Autonomous Mode Initialization Engine (100% IA Autônoma)
+  // Envia a mensagem inicial do nó startNodeId (se existir) e depois a IA assume livremente
   useEffect(() => {
     if (!hasStarted || !currentNodeId) return;
     const node = flow.nodes[currentNodeId];
@@ -244,37 +238,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       return;
     }
 
-    // 2. Resiliência de áudio ausente: se for áudio sem arquivo e sem alternativa, pula sem travar
-    if (node.type === 'audio') {
-      const currentAudioUrl =
-        node.mediaUrls?.[language] ||
-        node.uploadedAudioUrl ||
-        node.url_audio_upload ||
-        (node.fallbackPolicy === 'base_language'
-          ? node.mediaUrls?.pt || node.mediaUrl
-          : language === 'pt'
-            ? node.mediaUrl
-            : undefined);
-
-      const hasTextAlt = !!(
-        node.textAlternative?.[language] ||
-        node.textAlternative?.pt ||
-        node.content?.[language] ||
-        node.content?.pt
-      );
-
-      if (!currentAudioUrl && !hasTextAlt && node.fallbackPolicy !== 'base_language') {
-        console.warn(`[Funnel Engine] Áudio ausente na etapa "${node.id}". Pulando com segurança.`);
-        const nextId = resolveNextNodeId(node, flow.nodes, Object.keys(flow.nodes));
-        setCurrentNodeId(nextId);
-        return;
-      }
-    }
-
     const delay =
       (node.delayBeforeSeconds ? node.delayBeforeSeconds * 1000 : node.delayBeforeMs) ?? 1500;
-    const statusType = node.type === 'audio' ? 'recording' : 'typing';
-    setHeaderStatus(statusType);
+    setHeaderStatus('typing');
 
     const timer = setTimeout(() => {
       setHeaderStatus('online');
@@ -302,10 +268,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         });
       }
 
-      if (node.type === 'checkout' && node.checkoutOffer) {
-        setCheckoutOfferData({
-          url: node.checkoutOffer.checkoutUrl,
-        });
+      if (node.type === 'checkout') {
+        const checkoutUrl =
+          node.checkoutOffer?.checkoutUrl ||
+          flow.payment_config?.externalLink?.url ||
+          flow.autonomous_checkout_link;
+        if (checkoutUrl) {
+          setCheckoutOfferData({ url: checkoutUrl });
+        }
       }
 
       if (node.options && node.options.length > 0) {
@@ -313,42 +283,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         return;
       }
 
-      // No Modo Autônomo, após a mensagem inicial a IA assume o controle livre
-      if ((flow.mode || 'autonomous') === 'autonomous') {
-        setCurrentNodeId(null);
-        return;
-      }
-
-      // Regras de Avanço do Funil Tradicional
-      const advanceRule = node.advanceRule || 'auto';
-      const resolvedNextId = resolveNextNodeId(node, flow.nodes, Object.keys(flow.nodes));
-
-      if (advanceRule === 'end') {
-        console.log('[Funnel Engine] Etapa de encerramento atingida. Concluindo funil sem repetição.');
-        setIsFunnelEnded(true);
-        setCurrentNodeId(null);
-        return;
-      }
-
-      if (advanceRule === 'wait_reply') {
-        console.log('[Funnel Engine] Aguardando resposta do comprador para liberar próxima etapa.');
-        setIsWaitingReply(true);
-        setPendingNextNodeId(resolvedNextId);
-        setCurrentNodeId(null);
-        return;
-      }
-
-      // advanceRule === 'auto'
-      if (resolvedNextId) {
-        const intervalAfter =
-          (node.delayAfterSeconds ? node.delayAfterSeconds * 1000 : node.delayAfterMs) ?? 1200;
-        setTimeout(() => {
-          setCurrentNodeId(resolvedNextId);
-        }, intervalAfter);
-      } else {
-        setIsFunnelEnded(true);
-        setCurrentNodeId(null);
-      }
+      // Modo Autônomo: após mensagem inicial (ou se não houver startNodeId), IA assume controle livre
+      setCurrentNodeId(null);
     }, delay);
 
     return () => clearTimeout(timer);
@@ -376,8 +312,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     }
   };
 
-  // Handle free-form user message responded by Gemini AI (Autonomous vs Funnel)
-  const handleSendCustomMessage = async (e?: React.FormEvent, overrideText?: string, isAudioInput: boolean = false) => {
+  // Handle free-form user message responded by Gemini AI (Autonomous Mode)
+  const handleSendCustomMessage = async (e?: React.FormEvent, overrideText?: string) => {
     if (e) e.preventDefault();
     const textToSend = (overrideText ?? inputText).trim();
     if (!textToSend || isAiResponding) return;
@@ -395,7 +331,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       clientMsgId,
       node: { id: `custom_${Date.now()}`, type: 'text' },
       sender: 'user',
-      userText: isAudioInput ? `🎙️ ${textToSend}` : textToSend,
+      userText: textToSend,
       timestamp: getCurrentTimeString(),
     };
 
@@ -410,20 +346,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         nodeType: 'text',
         timestamp: userMsg.timestamp,
       });
-    }
-
-    // MODO FUNIL TRADICIONAL: Não aciona a IA autônoma!
-    if ((flow.mode || 'autonomous') === 'funnel') {
-      if (isWaitingReply && pendingNextNodeId) {
-        // Desbloqueia a próxima etapa aguardada de forma atômica
-        setIsWaitingReply(false);
-        const nextId = pendingNextNodeId;
-        setPendingNextNodeId(null);
-        setTimeout(() => {
-          setCurrentNodeId(nextId);
-        }, 700);
-      }
-      return;
     }
 
     setIsAiResponding(true);
@@ -506,7 +428,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           userId,
           history,
           language,
-          mode: flow.mode || 'autonomous',
+          mode: 'autonomous',
           // No chat público o servidor recarrega a configuração publicada pelo slug.
           // Isso garante que a IA use o briefing real, e não dados manipuláveis no navegador.
           slug: isPublicView ? publicSlug || flow.public_slug : undefined,
@@ -666,133 +588,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     }
   };
 
-  // Real Buyer Audio Recording Handler (MediaRecorder + Gemini Transcription)
-  const handleSendAudio = async (audioBlob: Blob, durationSeconds: number, mimeType: string) => {
-    const clientMsgId = `audio_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    if (isPublicView && publicSlug && isMessageProcessed(publicSlug, clientMsgId)) {
-      return;
-    }
-
-    const localAudioUrl = URL.createObjectURL(audioBlob);
-
-    const userAudioMsg: ChatMessageItem = {
-      id: clientMsgId,
-      clientMsgId,
-      node: { id: `audio_usr_${Date.now()}`, type: 'audio' },
-      sender: 'user',
-      userAudioUrl: localAudioUrl,
-      userAudioDuration: durationSeconds,
-      timestamp: getCurrentTimeString(),
-    };
-
-    setMessages((prev) => [...prev, userAudioMsg]);
-
-    if (isPublicView && publicSlug) {
-      appendBuyerMessage(publicSlug, {
-        id: clientMsgId,
-        clientMsgId,
-        sender: 'user',
-        audioUrl: localAudioUrl,
-        audioDuration: durationSeconds,
-        nodeType: 'audio',
-        timestamp: userAudioMsg.timestamp,
-      });
-    }
-
-    setHeaderStatus('recording');
-    setIsTranscribing(true);
-
-    try {
-      const reader = new FileReader();
-      const base64Promise = new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const res = reader.result as string;
-          resolve(res.split(',')[1]);
-        };
-        reader.onerror = reject;
-      });
-      reader.readAsDataURL(audioBlob);
-      const base64 = await base64Promise;
-
-      const res = await fetch('/api/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ base64, mimeType, durationSeconds }),
-      });
-      const data = await res.json();
-
-      setHeaderStatus('online');
-      setIsTranscribing(false);
-
-      if (!data.intelligible || !data.transcription) {
-        // Silêncio ou ruído inaudível -> resposta educada da atendente
-        setTimeout(() => {
-          setHeaderStatus('typing');
-          setTimeout(() => {
-            setHeaderStatus('online');
-            const alertReply: ChatMessageItem = {
-              id: `unintelligible_${Date.now()}`,
-              node: {
-                id: `unintelligible_node_${Date.now()}`,
-                type: 'text',
-                content: {
-                  pt: t.unintelligibleAudioReply || 'Não consegui ouvir sua mensagem com clareza. Você poderia enviar novamente ou mandar por texto?',
-                  en: t.unintelligibleAudioReply || 'I could not hear your message clearly. Could you please send it again or type it out?',
-                  es: t.unintelligibleAudioReply || 'No pude escuchar tu mensaje con claridad. ¿Podrías enviarlo de nuevo o escribirlo?',
-                },
-              },
-              sender: 'bot',
-              timestamp: getCurrentTimeString(),
-            };
-            setMessages((prev) => [...prev, alertReply]);
-            if (isPublicView && publicSlug) {
-              appendBuyerMessage(publicSlug, {
-                id: alertReply.id,
-                sender: 'bot',
-                text: alertReply.node.content?.pt,
-                nodeType: 'text',
-                timestamp: alertReply.timestamp,
-              });
-            }
-            playIncomingSound();
-          }, 1000);
-        }, 500);
-        return;
-      }
-
-      // Transcrição bem-sucedida
-      const transcribedText = data.transcription;
-
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === clientMsgId
-            ? { ...m, userText: `🎙️ "${transcribedText}"` }
-            : m
-        )
-      );
-
-      // MODO FUNIL TRADICIONAL: Não aciona a IA autônoma!
-      if ((flow.mode || 'autonomous') === 'funnel') {
-        if (isWaitingReply && pendingNextNodeId) {
-          setIsWaitingReply(false);
-          const nextId = pendingNextNodeId;
-          setPendingNextNodeId(null);
-          setTimeout(() => {
-            setCurrentNodeId(nextId);
-          }, 700);
-        }
-        return;
-      }
-
-      // MODO AUTÔNOMO: Envia a transcrição como mensagem para o Gemini responder em texto comercial
-      await handleSendCustomMessage(undefined, transcribedText, true);
-    } catch (err) {
-      console.error('[ChatContainer] Audio transcription failed:', err);
-      setHeaderStatus('online');
-      setIsTranscribing(false);
-    }
-  };
-
   return (
     <div className="whatsapp-container flex flex-col w-full max-w-md mx-auto shadow-2xl bg-[#efeae2] whatsapp-bg overflow-hidden relative border-x border-gray-300">
       {/* WhatsApp Header */}
@@ -814,7 +609,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-3 custom-scrollbar flex flex-col justify-start relative"
+        className="flex-1 overflow-y-auto pb-24 p-3 custom-scrollbar flex flex-col justify-start relative"
       >
         {/* End-to-end Encryption Notice matching WhatsApp */}
         <div className="bg-[#ffeecd] text-[#54656f] text-[11px] rounded-lg p-2.5 mx-3 my-2 text-center shadow-xs flex items-center justify-center gap-1.5 select-none border border-[#fae2a6]">
@@ -840,7 +635,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
               Clique no botão abaixo para começar a conversa com o atendimento.
             </p>
             <button
-              onClick={() => setHasStarted(true)}
+              onClick={() => { setHasStarted(true); }}
               className="bg-[#075e54] text-white px-6 py-2.5 rounded-full text-sm font-bold hover:bg-[#064e44] transition-all shadow-lg active:scale-95"
             >
               Começar Conversa
@@ -887,6 +682,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                   deliveryPayload={activeOrder?.deliveryPayload}
                   proofUploaded={Boolean(activeOrder?.proofUrl)}
                   onOpenProofModal={() => setIsProofModalOpen(true)}
+                  onOpenCheckout={() => setIsCheckoutOpen(true)}
                   onCheckStatus={handleCheckOrderStatus}
                   isCheckingStatus={isCheckingOrderStatus}
                 />
@@ -942,16 +738,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         )}
       </div>
 
-      {/* WhatsApp Input Footer with Multiline Composition & Real MediaRecorder */}
-      <footer className="bg-[#f0f2f5] px-2 py-2 border-t border-[#d1d7db] select-none shrink-0 w-full z-20">
+      {/* Caixa de digitação - igual referência 02.00.36: pill branca "Digite aqui..." + bolão verde enviar (IA autônoma) */}
+      <footer className="w-full px-2 py-2 pb-safe z-50 flex items-end gap-2 flex-shrink-0" style={{ flexShrink: 0 }}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSendCustomMessage();
           }}
-          className="flex items-end gap-2 w-full"
+          className="flex items-center gap-2 w-full"
         >
-          {/* Multiline expanding text input */}
           <textarea
             rows={1}
             value={inputText}
@@ -967,32 +762,21 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
               }
             }}
             maxLength={1000}
-            placeholder={
-              isTranscribing
-                ? '⏳ Processando áudio...'
-                : t.placeholderInput || 'Mensagem'
-            }
-            className="flex-1 rounded-2xl px-4 py-2 text-sm text-[#111b21] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884] border-none shadow-xs transition-all resize-none bg-white max-h-28 custom-scrollbar leading-relaxed"
+            placeholder="Digite aqui..."
+            aria-label="Digite aqui..."
+            className="flex-1 min-w-0 rounded-full px-5 py-3 text-[16px] text-[#111b21] placeholder-[#8696a0] focus:outline-none border-none shadow-[0_1px_2px_rgba(0,0,0,0.12)] resize-none bg-white max-h-28 custom-scrollbar leading-relaxed"
           />
 
-          {inputText.trim() ? (
-            <button
-              type="submit"
-              disabled={isAiResponding}
-              className="bg-[#00a884] text-white p-2.5 rounded-full hover:bg-[#008f6f] active:scale-95 transition-all shadow-sm shrink-0 flex items-center justify-center mb-0.5"
-              title={t.send}
-            >
-              <Send className="w-5 h-5 fill-current ml-0.5" />
-            </button>
-          ) : (
-            <div className="mb-0.5 shrink-0">
-              <AudioRecorder
-                language={language}
-                onSendAudio={handleSendAudio}
-                disabled={isAiResponding}
-              />
-            </div>
-          )}
+          <button
+            type={inputText.trim() ? 'submit' : 'button'}
+            onClick={() => { if (!inputText.trim()) setInputText((v) => v); }}
+            disabled={Boolean(inputText.trim()) && isAiResponding}
+            className="bg-[#008069] text-white w-12 h-12 rounded-full hover:bg-[#007052] active:scale-95 transition-all shadow-[0_2px_6px_rgba(0,0,0,0.25)] shrink-0 flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
+            title={t.send}
+            aria-label={inputText.trim() ? 'Enviar mensagem' : 'Enviar'}
+          >
+            <Send className="w-5 h-5 fill-current" />
+          </button>
         </form>
       </footer>
 

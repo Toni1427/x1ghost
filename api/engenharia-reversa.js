@@ -125,130 +125,32 @@ ${siteText.substring(0, 10000)}
 SUA MISSÃO:
 1. EXTRAÇÃO: Extraia o Gancho Principal (Headline), o Lead (Abertura), a Oferta Irresistível e a Chamada para Ação (CTA).
 2. OTIMIZAÇÃO: Não apenas copie, mas MELHORE a copy aplicando os frameworks AIDA (Atenção, Interesse, Desejo, Ação) e PAS (Problema, Agitação, Solução).
-3. ESTRUTURA DO FUNIL PARA WHATSAPP: Gere uma sequência conversacional completa de 6 etapas:
-   - step_1: Áudio de Saudação (áudio enviado pelo vendedor via "Adicionar áudio", tom acolhedor e magnético)
-   - step_2: Pergunta de Qualificação com 2 opções de resposta rápida
-   - step_3: Validação da dor e Quebra de Objeção com alta empatia
-   - step_4: Áudio de Apresentação da Oferta (áudio enviado pelo vendedor via "Adicionar áudio", destacando garantia e transformação)
-   - step_5: Imagem de Prova Social e Resultados
-   - step_6: Etapa de Checkout com Link Seguro e Garantia de 7 dias
-4. Todas as mensagens devem conter traduções completas nos 3 idiomas ("pt", "en", "es").
+3. GERE A IA AUTÔNOMA (SEM FUNIL FIXO): Gere um system prompt completo para uma vendedora IA autônoma no chat web (estilo WhatsApp, sem módulos de funil engessado), que:
+   - vende o produto de forma persuasiva e direta, sem enrolar, e faz o fechamento quando houver intenção clara de compra;
+   - responde dúvidas usando apenas as informações aprovadas (sem inventar desconto, bônus, parcelamento, garantia, depoimento ou urgência falsa);
+   - só apresenta o checkout/pix quando houver intenção clara ("como compro?", "quero fechar") e nunca afirma pagamento/entrega sem evento do sistema.
+4. GERE productConfig com: product_name, product_price (R$ estimado), checkout_link, attendant_name, deliverable_file_url (pode ser ""), deliverable_file_name.
+5. Todas as strings de análise devem estar no idioma do site de origem ou em PT-BR se indeterminado.
 
 Responda OBRIGATORIAMENTE em formato JSON válido e sem marcações extras, com a seguinte estrutura:
 {
+  "systemPrompt": "System prompt completo da vendedora IA autônoma (persona, nome, tom persuasivo direto, regras de fechamento, idioma, o que pode/não pode prometer)",
+  "productConfig": {
+    "product_name": "Nome do Produto",
+    "checkout_link": "",
+    "product_price": "R$ 47,00 (ou PIX)",
+    "attendant_name": "Ana",
+    "deliverable_file_url": "",
+    "deliverable_file_name": ""
+  },
   "analysis": {
-    "productName": "Nome do Produto",
-    "headline": "Headline Aprimorada",
-    "lead": "Lead / Abertura Otimizada",
-    "offer": "Oferta Irresistível Decodificada",
-    "cta": "Chamada para Ação",
+    "originalHeadline": "Headline original",
+    "adaptedHeadline": "Headline aprimorada",
     "targetAudience": "Público-alvo",
     "mainPainPoint": "Principal dor resolvida",
+    "keyObjections": ["Objeção 1 + contra-argumento", "Objeção 2 + contra-argumento"],
     "frameworkUsed": "AIDA + PAS Otimizado",
     "estimatedPrice": "R$ 47,00 (ou PIX)"
-  },
-  "flow": {
-    "id": "flow_reverse_engineered",
-    "name": "Funil Alta Conversão - Engenharia Reversa",
-    "mode": "funnel",
-    "attendant": {
-      "name": "Atendente X1 Ghost",
-      "avatarUrl": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=300&auto=format&fit=crop",
-      "verifiedBadge": true,
-      "isBusinessAccount": true,
-      "statusType": "online"
-    },
-    "startNodeId": "step_1",
-    "nodes": {
-      "step_1": {
-        "id": "step_1",
-        "type": "audio",
-        "delayBeforeMs": 1500,
-        "audioDurationSeconds": 14,
-        "content": {
-          "pt": "copy do áudio 1 em português",
-          "en": "copy of audio 1 in english",
-          "es": "copy del audio 1 en español"
-        },
-        "nextNodeId": "step_2"
-      },
-      "step_2": {
-        "id": "step_2",
-        "type": "text",
-        "delayBeforeMs": 2000,
-        "content": {
-          "pt": "pergunta de qualificação",
-          "en": "qualifying question",
-          "es": "pregunta de calificación"
-        },
-        "options": [
-          {
-            "id": "opt_1",
-            "label": { "pt": "Opção 1", "en": "Option 1", "es": "Opción 1" },
-            "nextNodeId": "step_3"
-          },
-          {
-            "id": "opt_2",
-            "label": { "pt": "Opção 2", "en": "Option 2", "es": "Opción 2" },
-            "nextNodeId": "step_3"
-          }
-        ]
-      },
-      "step_3": {
-        "id": "step_3",
-        "type": "text",
-        "delayBeforeMs": 1800,
-        "content": {
-          "pt": "validação e quebra de objeção",
-          "en": "validation text",
-          "es": "validación y queja"
-        },
-        "nextNodeId": "step_4"
-      },
-      "step_4": {
-        "id": "step_4",
-        "type": "audio",
-        "delayBeforeMs": 2200,
-        "audioDurationSeconds": 20,
-        "content": {
-          "pt": "copy do áudio da oferta",
-          "en": "offer audio copy",
-          "es": "copy del audio de oferta"
-        },
-        "nextNodeId": "step_5"
-      },
-      "step_5": {
-        "id": "step_5",
-        "type": "image",
-        "delayBeforeMs": 2000,
-        "mediaUrl": "https://images.unsplash.com/photo-1551836022-d5d88e9218df?q=80&w=800&auto=format&fit=crop",
-        "content": {
-          "pt": "legenda da imagem de prova social",
-          "en": "social proof image caption",
-          "es": "leyenda de prueba social"
-        },
-        "nextNodeId": "step_6"
-      },
-      "step_6": {
-        "id": "step_6",
-        "type": "checkout",
-        "delayBeforeMs": 2500,
-        "content": {
-          "pt": "texto da oferta final com garantia incondicional de 7 dias",
-          "en": "final offer copy with 7-day guarantee",
-          "es": "texto de la oferta final con garantía de 7 días"
-        },
-        "checkoutOffer": {
-          "checkoutUrl": "https://checkout.seuproduto.com",
-          "buttonText": {
-            "pt": "GARANTIR MINHA VAGA COM DESCONTO",
-            "en": "SECURE MY SPOT NOW",
-            "es": "ASEGURAR MI LUGAR AHORA"
-          },
-          "openInModal": true
-        }
-      }
-    }
   }
 }`;
 

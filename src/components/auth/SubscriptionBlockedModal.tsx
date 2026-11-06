@@ -8,8 +8,8 @@ interface SubscriptionBlockedModalProps {
 }
 
 export const SubscriptionBlockedModal: React.FC<SubscriptionBlockedModalProps> = ({
-  reason = 'Sua assinatura foi cancelada ou o reembolso foi processado pela Kirvano.',
-  checkoutUrl = 'https://pay.kirvano.com',
+  reason = 'Sua assinatura foi cancelada ou o reembolso foi processado.',
+  checkoutUrl = 'https://checkout.seuproduto.com',
 }) => {
   const { signOut } = useClerk();
 
@@ -45,7 +45,7 @@ export const SubscriptionBlockedModal: React.FC<SubscriptionBlockedModalProps> =
         </div>
 
         <p className="text-xs text-gray-400 mb-6 leading-relaxed">
-          Para retomar o acesso ilimitado aos disparos de WhatsApp, inteligência artificial Gemini e áudios neurais, regularize sua assinatura na Kirvano.
+          Para retomar o acesso ilimitado aos disparos de WhatsApp, inteligência artificial Gemini e áudios neurais, regularize sua assinatura.
         </p>
 
         <div className="space-y-2.5">
@@ -56,7 +56,7 @@ export const SubscriptionBlockedModal: React.FC<SubscriptionBlockedModalProps> =
             className="w-full py-3 px-4 bg-[#00FF00] hover:bg-[#00dd00] text-black font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-[0_0_20px_rgba(0,255,0,0.4)] flex items-center justify-center gap-2"
           >
             <ExternalLink className="w-4 h-4" />
-            <span>Reativar Assinatura na Kirvano</span>
+            <span>Reativar Assinatura</span>
           </a>
 
           <button
