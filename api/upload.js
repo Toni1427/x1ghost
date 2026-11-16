@@ -1,14 +1,17 @@
 import { put } from '@vercel/blob';
+import { uploadToSupabaseStorage, getSupabaseStorageConfig } from '../../server/src/supabaseStorage.js';
 
 /**
  * Upload de arquivos (áudio, imagem, PDF) para o funil.
  *
  * Prioridade:
- *   1. Vercel Blob (quando BLOB_READ_WRITE_TOKEN está configurado) — produção.
- *   2. Memória (Map) — desenvolvimento/local, sem token. O URL retornado é um
+ *   1. Supabase Storage (quando SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY configurados) — produção.
+ *   2. Vercel Blob (quando BLOB_READ_WRITE_TOKEN configurado) — produção/fallback.
+ *   3. Memória (Map) — desenvolvimento/local, sem token. O URL retornado é um
  *      blob: URL local que funciona apenas na sessão atual do navegador.
  *
- * Nunca falha silenciosamente: se não houver nem Blob nem memória, retorna erro claro.
+ * Nunca grava no sistema de arquivos local do servidor (Vercel é serverless).
+ * Nunca falha silenciosamente.
  */
 
 const memoryStore = new Map(); // pathname -> { url, buffer, contentType, filename, size }
@@ -58,14 +61,42 @@ export default async function handler(req, res) {
     const buffer = Buffer.from(base64, 'base64');
     const pathname = `${folder}/${Date.now()}_${cleanFilename}`;
     const token = process.env.BLOB_READ_WRITE_TOKEN;
-
-    console.log(`[Upload] Enviando "${pathname}" (${buffer.length} bytes)...`);
+    const supabaseCfg = getSupabaseStorageConfig();
 
     const putOptions = {
       access: 'public',
       contentType: contentType || (isImage ? 'image/png' : isAudio ? 'audio/mpeg' : 'application/pdf'),
     };
 
+    // 1. Supabase Storage (prioridade em produção)
+    if (supabaseCfg.hasSupabase) {
+      try {
+        const uploaded = await uploadToSupabaseStorage({
+          bucket: folder,
+          path: pathname,
+          buffer,
+          contentType: putOptions.contentType,
+        });
+        if (uploaded.ok) {
+          console.log(`[Upload] Sucesso (Supabase Storage): ${uploaded.publicUrl}`);
+          return res.status(200).json({
+            success: true,
+            url: uploaded.publicUrl,
+            downloadUrl: uploaded.publicUrl,
+            pathname: uploaded.path,
+            filename: cleanFilename,
+            size: buffer.length,
+            provider: 'supabase-storage',
+            type: isImage ? 'image' : isAudio ? 'audio' : 'pdf',
+          });
+        }
+        console.warn(`[Upload] Supabase Storage falhou: ${uploaded.error}. Tentando Vercel Blob...`);
+      } catch (err) {
+        console.warn('[Upload] Supabase Storage exceção:', err?.message);
+      }
+    }
+
+    // 2. Vercel Blob (fallback)
     if (token) {
       putOptions.token = token;
       const blob = await put(pathname, buffer, putOptions);

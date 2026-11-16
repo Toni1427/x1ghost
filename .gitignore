@@ -1,4 +1,4 @@
-# Logs
+Ôªø# Logs
 logs
 *.log
 npm-debug.log*
@@ -33,6 +33,6 @@ dist-ssr
 # Uploads runtime (local dev)
 public/uploads/
 
-# Pastas grandes/tempor·rias fora do controle de vers„o
+# Pastas grandes/tempor√°rias fora do controle de vers√£o
 .rea-hopper-stage-*
-'Engenharia reversa'/
+Engenharia reversa/

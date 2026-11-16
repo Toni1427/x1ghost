@@ -4,18 +4,24 @@ import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
 import { ChoiceButtons } from './ChoiceButtons';
 import { CheckoutModal } from './CheckoutModal';
-import { PaymentSuccessModal } from './PaymentSuccessModal';
 import { PaymentCard } from './PaymentCard';
 import { ProofUploadModal } from './ProofUploadModal';
 import { UI_TEXT } from '../../lib/i18n';
 import { getUtmParams } from '../../lib/tracking';
 import { resolveNextNodeId } from '../../lib/funnelValidation';
+import { getChatErrorText, getChatRequestFailureContent } from '../../lib/chatErrors';
+import { getPaymentClaimReply } from '../../lib/paymentClaim';
+import {
+  getChatSimulatorStorageKey,
+  loadChatSimulatorSession,
+  saveChatSimulatorSession,
+} from '../../lib/chatSimulatorSession';
 import {
   getOrCreateBuyerSession,
   appendBuyerMessage,
   isMessageProcessed,
 } from '../../lib/buyerSession';
-import { Lock, Send, Sparkles, Sliders, ArrowDown, Smile, Mic, Paperclip } from 'lucide-react';
+import { Lock, Send, Sliders, ArrowDown, Smile, Mic, Paperclip } from 'lucide-react';
 import type { Order } from '../../types';
 
 interface ChatMessageItem {
@@ -27,6 +33,33 @@ interface ChatMessageItem {
   userAudioUrl?: string;
   userAudioDuration?: number;
   timestamp: string;
+}
+
+interface ChatSimulatorSnapshot {
+  messages: ChatMessageItem[];
+  currentNodeId: string | null;
+  hasStarted: boolean;
+  activeOptions: ChoiceOption[] | null;
+  inputText: string;
+  activeOrder: Order | null;
+  checkoutOfferData: { url: string; orderId: string; provider?: string } | null;
+}
+
+function isChatSimulatorSnapshot(value: unknown): value is ChatSimulatorSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as Partial<ChatSimulatorSnapshot>;
+  return (
+    Array.isArray(snapshot.messages) &&
+    (snapshot.currentNodeId === null || typeof snapshot.currentNodeId === 'string') &&
+    typeof snapshot.hasStarted === 'boolean' &&
+    (snapshot.activeOptions === null || Array.isArray(snapshot.activeOptions)) &&
+    typeof snapshot.inputText === 'string' &&
+    (snapshot.activeOrder === null || typeof snapshot.activeOrder === 'object') &&
+    (snapshot.checkoutOfferData === null ||
+      (typeof snapshot.checkoutOfferData === 'object' &&
+        typeof snapshot.checkoutOfferData.url === 'string' &&
+        typeof snapshot.checkoutOfferData.orderId === 'string'))
+  );
 }
 
 interface ChatContainerProps {
@@ -54,27 +87,43 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 }) => {
   const t = UI_TEXT[language] || UI_TEXT.pt;
   const utms = useRef(getUtmParams()).current;
+  const simulatorStorageKey = getChatSimulatorStorageKey(userId, flow.id);
+  const savedSimulatorSnapshot = isPublicView
+    ? null
+    : loadChatSimulatorSession<unknown>(simulatorStorageKey);
+  const initialSimulatorSnapshot = useRef(
+    isChatSimulatorSnapshot(savedSimulatorSnapshot) ? savedSimulatorSnapshot : null
+  ).current;
+  const restoredOrderId = useRef(initialSimulatorSnapshot?.activeOrder?.id || null);
 
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [currentNodeId, setCurrentNodeId] = useState<string | null>(flow.startNodeId);
+  const [messages, setMessages] = useState<ChatMessageItem[]>(initialSimulatorSnapshot?.messages || []);
+  const [currentNodeId, setCurrentNodeId] = useState<string | null>(
+    initialSimulatorSnapshot?.currentNodeId ?? flow.startNodeId
+  );
   const [headerStatus, setHeaderStatus] = useState<'online' | 'typing'>('online');
-  const [hasStarted, setHasStarted] = useState(true); // IA autônoma atende direto — caixa de digitação sempre disponível
-  const [activeOptions, setActiveOptions] = useState<ChoiceOption[] | null>(null);
+  const [hasStarted, setHasStarted] = useState(initialSimulatorSnapshot?.hasStarted || false);
+  const [activeOptions, setActiveOptions] = useState<ChoiceOption[] | null>(
+    initialSimulatorSnapshot?.activeOptions || null
+  );
 
   // User input state for interactive AI questions
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState(initialSimulatorSnapshot?.inputText || '');
   const [showEmoji, setShowEmoji] = useState(false);
   const [isAiResponding, setIsAiResponding] = useState(false);
 
   // Modals state
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [isSuccessOpen, setIsSuccessOpen] = useState(false);
-  const [checkoutOfferData, setCheckoutOfferData] = useState<{ url: string } | null>(
-    null
-  );
+  const [checkoutOfferData, setCheckoutOfferData] = useState<{
+    url: string;
+    orderId: string;
+    provider?: string;
+  } | null>(initialSimulatorSnapshot?.checkoutOfferData || null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   // Estados de Pedidos e Pagamento (Etapa 5)
-  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
+  const [activeOrder, setActiveOrder] = useState<Order | null>(
+    initialSimulatorSnapshot?.activeOrder || null
+  );
   const [isProofModalOpen, setIsProofModalOpen] = useState(false);
   const [isCheckingOrderStatus, setIsCheckingOrderStatus] = useState(false);
 
@@ -82,7 +131,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     if (!activeOrder?.id) return;
     setIsCheckingOrderStatus(true);
     try {
-      const slug = publicSlug || flow.public_slug || 'atendimento-oficial';
+      const slug = activeOrder.slug || publicSlug || flow.public_slug || 'atendimento-oficial';
       const session = getOrCreateBuyerSession(slug, language);
       const res = await fetch(
         `/api/payment/status?orderId=${activeOrder.id}&buyerSessionId=${session.sessionId}`
@@ -103,6 +152,65 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       console.warn('Falha ao verificar status do pedido:', err);
     } finally {
       setIsCheckingOrderStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      isPublicView ||
+      !activeOrder?.id ||
+      activeOrder.id !== restoredOrderId.current
+    ) {
+      return;
+    }
+    restoredOrderId.current = null;
+    void handleCheckOrderStatus();
+  }, [activeOrder?.id, isPublicView]);
+
+  const registerBuyerOrder = async (slug: string, method: string) => {
+    const session = getOrCreateBuyerSession(slug, language);
+    const response = await fetch('/api/payment/order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug,
+        buyerSessionId: session.sessionId,
+        method,
+      }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.order) {
+      throw new Error(result.error || 'Não foi possível registrar o pedido.');
+    }
+
+    const order = result.order;
+    setActiveOrder({
+      ...order,
+      metadata: { brCode: result.pix?.brCode },
+    });
+    return order;
+  };
+
+  /** Salva o e-mail do comprador no pedido (garantia de entrega fora do chat). */
+  const saveBuyerEmail = async (email: string): Promise<boolean> => {
+    if (!activeOrder?.id) return false;
+    try {
+      const response = await fetch('/api/payment/buyer-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: activeOrder.id,
+          buyerSessionId: getOrCreateBuyerSession(activeOrder.slug || publicSlug || '', language).sessionId,
+          email,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) return false;
+      setActiveOrder((prev) => (prev ? { ...prev, buyerEmail: result.order?.buyerEmail || email } : prev));
+      return true;
+    } catch (err) {
+      console.error('Erro ao salvar e-mail do comprador:', err);
+      return false;
     }
   };
 
@@ -144,6 +252,29 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       }
     }
   }, [isPublicView, publicSlug, language]);
+
+  useEffect(() => {
+    if (isPublicView) return;
+    saveChatSimulatorSession<ChatSimulatorSnapshot>(simulatorStorageKey, {
+      messages,
+      currentNodeId,
+      hasStarted,
+      activeOptions,
+      inputText,
+      activeOrder,
+      checkoutOfferData,
+    });
+  }, [
+    activeOrder,
+    activeOptions,
+    checkoutOfferData,
+    currentNodeId,
+    hasStarted,
+    inputText,
+    isPublicView,
+    messages,
+    simulatorStorageKey,
+  ]);
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     if (lastMessageRef.current) {
@@ -211,19 +342,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     }
   }, [messages, headerStatus, activeOptions]); // roda toda vez que chega mensagem nova
 
-  // Listen for webhook simulated or real payment approval to unlock delivery (e.g. PDF)
-  useEffect(() => {
-    const handleWebhookPayment = () => {
-      const checkoutNode = Object.values(flow.nodes).find((n) => n.type === 'checkout');
-      if (checkoutNode?.nextNodeId) {
-        console.log('[Flow Engine] Pagamento aprovado detectado! Disparando próxima etapa (Entrega PDF):', checkoutNode.nextNodeId);
-        setCurrentNodeId(checkoutNode.nextNodeId || null);
-      }
-    };
-    window.addEventListener('x1_payment_approved', handleWebhookPayment);
-    return () => window.removeEventListener('x1_payment_approved', handleWebhookPayment);
-  }, [flow]);
-
   // Autonomous Mode Initialization Engine (100% IA Autônoma)
   // Envia a mensagem inicial do nó startNodeId (se existir) e depois a IA assume livremente
   useEffect(() => {
@@ -274,12 +392,23 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           flow.payment_config?.externalLink?.url ||
           flow.autonomous_checkout_link;
         if (checkoutUrl) {
-          setCheckoutOfferData({ url: checkoutUrl });
+          const currentSlug = publicSlug || flow.public_slug || 'atendimento-oficial';
+          const method = flow.payment_config?.defaultMethod || 'external_link';
+          const provider =
+            method === 'integrated' ? flow.payment_config?.integratedProvider?.provider : undefined;
+          setCheckoutError(null);
+          void registerBuyerOrder(currentSlug, method)
+            .then((order) => setCheckoutOfferData({ url: checkoutUrl, orderId: order.publicId, provider }))
+            .catch((error) => {
+              console.error('Erro ao registrar pedido:', error);
+              setCheckoutError(error.message || 'Não foi possível registrar o pedido.');
+            });
         }
       }
 
       if (node.options && node.options.length > 0) {
         setActiveOptions(node.options);
+        setCurrentNodeId(null);
         return;
       }
 
@@ -317,6 +446,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     if (e) e.preventDefault();
     const textToSend = (overrideText ?? inputText).trim();
     if (!textToSend || isAiResponding) return;
+    let requestController: AbortController | null = null;
+    let requestTimeout: number | null = null;
 
     const clientMsgId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     if (isPublicView && publicSlug && isMessageProcessed(publicSlug, clientMsgId)) {
@@ -366,10 +497,22 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         checkoutNode?.checkoutOffer?.checkoutUrl ||
         '';
 
+      const structuredData =
+        activeCfg?.structured_data || flow.agent_structured_data;
       const productName =
-        activeCfg?.product_name ||
-        flow.autonomous_product_name ||
+        structuredData?.product_name ||
+        (activeCfg?.product_name !== 'Meu Produto' ? activeCfg?.product_name : '') ||
+        (flow.autonomous_product_name !== 'Meu Produto'
+          ? flow.autonomous_product_name
+          : '') ||
+        '';
+      const displayProductName =
+        productName ||
         'Meu Produto';
+      const productPrice =
+        structuredData?.pricing?.cash_price ||
+        flow.autonomous_product_price ||
+        '';
 
       const promptText =
         activeCfg?.raw_text ||
@@ -390,8 +533,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       if (isClaimingPayment) {
         setHeaderStatus('online');
         playIncomingSound();
-        const paymentClaimReply =
-          'Recebi sua mensagem! Para conferirmos seu Pix com segurança, por favor envie o comprovante clicando no botão "Enviar Comprovante" no card de pagamento acima. Nosso responsável irá conferir no extrato bancário oficial e seu acesso será liberado aqui no chat!';
+        const paymentMethod =
+          activeOrder?.method || flow.payment_config?.defaultMethod || 'external_link';
+        const paymentClaimReply = getPaymentClaimReply(paymentMethod);
 
         const claimMsg: ChatMessageItem = {
           id: `claim_${Date.now()}`,
@@ -417,8 +561,32 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         return;
       }
 
+      if (!isPublicView && !promptText.trim()) {
+        const warning = {
+          pt: 'Configure e ative o agente em “Configurar Agente” antes de testar. Ainda não há briefing do produto para orientar as respostas.',
+          en: 'Configure and activate the agent in “Configure Agent” before testing. There is no product brief to guide its responses yet.',
+          es: 'Configura y activa el agente en “Configurar Agente” antes de probarlo. Aún no hay información del producto para guiar sus respuestas.',
+        };
+        const warningMsg: ChatMessageItem = {
+          id: `agent_setup_${Date.now()}`,
+          node: {
+            id: `agent_setup_node_${Date.now()}`,
+            type: 'text',
+            content: warning,
+          },
+          sender: 'bot',
+          timestamp: getCurrentTimeString(),
+        };
+        setHeaderStatus('online');
+        setMessages((prev) => [...prev, warningMsg]);
+        return;
+      }
+
+      requestController = new AbortController();
+      requestTimeout = window.setTimeout(() => requestController?.abort(), 60_000);
       const response = await fetch('/api/chat', {
         method: 'POST',
+        signal: requestController.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(userId ? { 'x-user-id': userId } : {}),
@@ -434,12 +602,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           slug: isPublicView ? publicSlug || flow.public_slug : undefined,
           autonomous_prompt: promptText,
           autonomous_product_name: productName,
+          autonomous_product_price: productPrice,
           autonomous_checkout_link: checkoutUrl,
           agent_active_config: activeCfg,
+          agent_structured_data: structuredData,
+          agent_media_library: isPublicView ? undefined : flow.agent_media_library,
           productContext: {
             attendantName: flow.attendant.name,
             productName,
             description: promptText,
+            price: productPrice,
             checkoutUrl,
           },
         }),
@@ -455,9 +627,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         return;
       }
 
+      let responseBody: any = null;
+      try {
+        responseBody = await response.json();
+      } catch {
+        responseBody = null;
+      }
+
       // 2. Rate Limit Exceeded (Server-side 429)
       if (response.status === 429) {
-        const errorData = await response.json();
+        const errorData = responseBody || {};
         setHeaderStatus('online');
         const alertMsg: ChatMessageItem = {
           id: `ratelimit_${Date.now()}`,
@@ -477,8 +656,49 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         return;
       }
 
-      const data = await response.json();
+      if (!response.ok) {
+        const errorString =
+          (typeof responseBody?.error === 'string' && responseBody.error.trim()) ||
+          (typeof responseBody?.message === 'string' && responseBody.message.trim()) ||
+          'O servidor não respondeu corretamente.';
+
+        setHeaderStatus('online');
+        const errorText = {
+          pt: getChatErrorText({
+            statusCode: response.status,
+            serverMessage: errorString,
+            language: 'pt',
+          }),
+          en: getChatErrorText({
+            statusCode: response.status,
+            serverMessage: errorString,
+            language: 'en',
+          }),
+          es: getChatErrorText({
+            statusCode: response.status,
+            serverMessage: errorString,
+            language: 'es',
+          }),
+        };
+
+        const errorMsg: ChatMessageItem = {
+          id: `api_error_${Date.now()}`,
+          node: {
+            id: `api_error_node_${Date.now()}`,
+            type: 'text',
+            content: errorText,
+          },
+          sender: 'bot',
+          timestamp: getCurrentTimeString(),
+        };
+        setMessages((prev) => [...prev, errorMsg]);
+        return;
+      }
+
+      const data = responseBody;
       const reply = data.reply || 'Estou aqui para te ajudar! Caso queira garantir sua vaga, o acesso com desconto é imediato.';
+      const selectedImage =
+        data.image && typeof data.image.url === 'string' ? data.image : null;
 
       setHeaderStatus('online');
       playIncomingSound();
@@ -487,8 +707,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         id: `ai_${Date.now()}`,
         node: {
           id: `ai_node_${Date.now()}`,
-          type: 'text',
+          type: selectedImage ? 'image' : 'text',
           content: { pt: reply, en: reply, es: reply },
+          mediaUrl: selectedImage?.url,
+          uploadedImageName: selectedImage?.name,
         },
         sender: 'bot',
         timestamp: getCurrentTimeString(),
@@ -501,7 +723,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           id: aiMsg.id,
           sender: 'bot',
           text: reply,
-          nodeType: 'text',
+          nodeType: selectedImage ? 'image' : 'text',
+          mediaUrl: selectedImage?.url,
           timestamp: aiMsg.timestamp,
         });
       }
@@ -509,12 +732,40 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       // If AI triggered closing/checkout or returned checkoutUrl, attach interactive checkout card!
       if (data.checkoutUrl || data.paymentAvailable) {
         const offerUrl = data.checkoutUrl || '';
-        const offerPrice =
-          activeOrder?.amountFormatted || flow.autonomous_product_price || 'Acesso Imediato';
 
-        if (offerUrl) {
-          setCheckoutOfferData({ url: offerUrl });
+        const currentSlug = publicSlug || flow.public_slug || 'atendimento-oficial';
+        const method = flow.payment_config?.defaultMethod || 'external_link';
+        const provider =
+          method === 'integrated' ? flow.payment_config?.integratedProvider?.provider : undefined;
+        let order;
+        try {
+          order = await registerBuyerOrder(currentSlug, method);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Não foi possível registrar o pedido.';
+          setCheckoutError(message);
+          const errorMsg: ChatMessageItem = {
+            id: `checkout_error_${Date.now()}`,
+            node: {
+              id: `checkout_error_node_${Date.now()}`,
+              type: 'text',
+              content: {
+                pt: `Não consegui preparar seu pedido com segurança: ${message}`,
+                en: `I could not prepare your order securely: ${message}`,
+                es: `No pude preparar tu pedido de forma segura: ${message}`,
+              },
+            },
+            sender: 'bot',
+            timestamp: getCurrentTimeString(),
+          };
+          setMessages((prev) => [...prev, errorMsg]);
+          return;
         }
+        const paymentUrl =
+          offerUrl ||
+          flow.payment_config?.externalLink?.url ||
+          flow.autonomous_checkout_link ||
+          '';
+        if (paymentUrl) setCheckoutOfferData({ url: paymentUrl, orderId: order.publicId, provider });
 
         const checkoutCardMsg: ChatMessageItem = {
           id: `checkout_offer_${Date.now()}`,
@@ -522,16 +773,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             id: `checkout_card_${Date.now()}`,
             type: 'checkout',
             content: {
-              pt: `⚡ ACESSO LIBERADO: ${productName}\n\nClique no botão abaixo para concluir sua compra com segurança no checkout oficial:`,
-              en: `⚡ SECURE CHECKOUT: ${productName}\n\nClick the button below to complete your purchase securely:`,
-              es: `⚡ ACCESO HABILITADO: ${productName}\n\nHaz clic en el botón de abajo para completar tu compra de forma segura:`,
+              pt: `⚡ ACESSO LIBERADO: ${displayProductName}\n\nClique no botão abaixo para concluir sua compra com segurança no checkout oficial:`,
+              en: `⚡ SECURE CHECKOUT: ${displayProductName}\n\nClick the button below to complete your purchase securely:`,
+              es: `⚡ ACCESO HABILITADO: ${displayProductName}\n\nHaz clic en el botón de abajo para completar tu compra de forma segura:`,
             },
             checkoutOffer: {
               checkoutUrl: offerUrl,
               buttonText: {
-                pt: `GARANTIR ${productName.toUpperCase()}`,
-                en: `GET ${productName.toUpperCase()}`,
-                es: `OBTENER ${productName.toUpperCase()}`,
+                pt: `GARANTIR ${displayProductName.toUpperCase()}`,
+                en: `GET ${displayProductName.toUpperCase()}`,
+                es: `OBTENER ${displayProductName.toUpperCase()}`,
               },
               openInModal: true,
             },
@@ -539,31 +790,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           sender: 'bot',
           timestamp: getCurrentTimeString(),
         };
-
-        // Registra pedido formal no servidor (Etapa 5)
-        const currentSlug = publicSlug || flow.public_slug || 'atendimento-oficial';
-        const session = getOrCreateBuyerSession(currentSlug, language);
-        fetch('/api/payment/order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            slug: currentSlug,
-            buyerSessionId: session.sessionId,
-            method: flow.payment_config?.defaultMethod || 'pix_manual',
-          }),
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((orderRes) => {
-            if (orderRes?.order) {
-              setActiveOrder({
-                ...orderRes.order,
-                metadata: {
-                  brCode: orderRes.pix?.brCode,
-                },
-              });
-            }
-          })
-          .catch((e) => console.warn('Erro ao registrar pedido:', e));
 
         setTimeout(() => {
           setMessages((prev) => [...prev, checkoutCardMsg]);
@@ -583,7 +809,21 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     } catch (err) {
       console.error('Error calling Gemini X1 Chat API:', err);
       setHeaderStatus('online');
+      const errorMsg: ChatMessageItem = {
+        id: `request_error_${Date.now()}`,
+        node: {
+          id: `request_error_node_${Date.now()}`,
+          type: 'text',
+          content: getChatRequestFailureContent({
+            timedOut: requestController?.signal.aborted,
+          }),
+        },
+        sender: 'bot',
+        timestamp: getCurrentTimeString(),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
     } finally {
+      if (requestTimeout !== null) window.clearTimeout(requestTimeout);
       setIsAiResponding(false);
     }
   };
@@ -609,8 +849,22 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto pb-24 p-3 custom-scrollbar flex flex-col justify-start relative"
+        className={`flex-1 overflow-y-auto custom-scrollbar relative ${
+          hasStarted
+            ? 'pb-24 p-3 flex flex-col justify-start'
+            : 'flex items-center justify-center px-6 py-8'
+        }`}
       >
+        {!hasStarted ? (
+          <button
+            type="button"
+            onClick={() => setHasStarted(true)}
+            className="w-[68%] max-w-[20rem] min-h-12 translate-y-10 rounded-full bg-[#087e72] px-4 py-2.5 text-sm sm:text-base font-bold tracking-wide text-white shadow-lg transition-all hover:bg-[#076b62] active:scale-[0.98]"
+          >
+            INICIAR ATENDIMENTO
+          </button>
+        ) : (
+          <>
         {/* End-to-end Encryption Notice matching WhatsApp */}
         <div className="bg-[#ffeecd] text-[#54656f] text-[11px] rounded-lg p-2.5 mx-3 my-2 text-center shadow-xs flex items-center justify-center gap-1.5 select-none border border-[#fae2a6]">
           <Lock className="w-3.5 h-3.5 flex-shrink-0 text-[#8696a0]" />
@@ -624,25 +878,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           </span>
         </div>
 
-        {/* Tela inicial: aguardar o comprador iniciar o atendimento */}
-        {!hasStarted && messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full py-10 text-center px-4">
-            <div className="w-16 h-16 bg-[#075e54]/20 rounded-full flex items-center justify-center mb-4">
-              <Sparkles className="w-8 h-8 text-[#00a884]" />
-            </div>
-            <h3 className="text-lg font-bold text-[#1c2e2a] mb-2">Iniciar Atendimento</h3>
-            <p className="text-sm text-[#54656f] mb-6 max-w-xs">
-              Clique no botão abaixo para começar a conversa com o atendimento.
-            </p>
-            <button
-              onClick={() => { setHasStarted(true); }}
-              className="bg-[#075e54] text-white px-6 py-2.5 rounded-full text-sm font-bold hover:bg-[#064e44] transition-all shadow-lg active:scale-95"
-            >
-              Começar Conversa
-            </button>
-          </div>
-        )}
-
         {/* Rendered Messages */}
         {messages.map((item, index) => (
           <div
@@ -653,8 +888,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             {item.node.type === 'checkout' ? (
               <div className="flex justify-start mb-2.5 animate-bubble">
                 <PaymentCard
-                  orderId={activeOrder?.id || `ord_${item.id}`}
-                  publicId={activeOrder?.publicId || 'GHOST-7K8P9'}
+                  orderId={activeOrder?.id || ''}
+                  publicId={activeOrder?.publicId || ''}
                   productName={activeOrder?.productName || flow.autonomous_product_name || 'Meu Produto'}
                   amountFormatted={
                     activeOrder?.amountFormatted ||
@@ -681,10 +916,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                   deliveryStatus={activeOrder?.deliveryStatus || 'locked'}
                   deliveryPayload={activeOrder?.deliveryPayload}
                   proofUploaded={Boolean(activeOrder?.proofUrl)}
-                  onOpenProofModal={() => setIsProofModalOpen(true)}
-                  onOpenCheckout={() => setIsCheckoutOpen(true)}
+                  buyerEmail={activeOrder?.buyerEmail}
+                  onSaveEmail={activeOrder ? saveBuyerEmail : undefined}
+                  onOpenProofModal={activeOrder ? () => setIsProofModalOpen(true) : undefined}
+                  onOpenCheckout={() => {
+                    if (checkoutOfferData?.orderId) setIsCheckoutOpen(true);
+                  }}
                   onCheckStatus={handleCheckOrderStatus}
                   isCheckingStatus={isCheckingOrderStatus}
+                  checkoutReady={Boolean(activeOrder && checkoutOfferData?.orderId)}
+                  checkoutError={checkoutError}
                 />
               </div>
             ) : (
@@ -736,9 +977,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             </button>
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Caixa de digitação - igual referência 02.00.36: pill branca "Digite aqui..." + bolão verde enviar (IA autônoma) */}
+      {hasStarted && (
       <footer className="w-full px-2 py-2 pb-safe z-50 flex items-end gap-2 flex-shrink-0" style={{ flexShrink: 0 }}>
         <form
           onSubmit={(e) => {
@@ -779,6 +1023,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           </button>
         </form>
       </footer>
+      )}
 
       {/* Checkout Modal */}
       {checkoutOfferData && (
@@ -788,26 +1033,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           checkoutUrl={checkoutOfferData.url}
           language={language}
           utms={utms}
-          onPaymentApproved={() => {
-            setIsCheckoutOpen(false);
-            setIsSuccessOpen(true);
-            // Automaticamente avança para o nó seguinte (ex: Entrega de PDF)
-            const checkoutNode = Object.values(flow.nodes).find((n) => n.type === 'checkout');
-            if (checkoutNode?.nextNodeId) {
-              setTimeout(() => {
-                setCurrentNodeId(checkoutNode.nextNodeId || null);
-              }, 1200);
-            }
-          }}
+          orderId={checkoutOfferData.orderId}
+          provider={checkoutOfferData.provider}
         />
       )}
-
-      {/* Payment Success Celebration Modal */}
-      <PaymentSuccessModal
-        isOpen={isSuccessOpen}
-        onClose={() => setIsSuccessOpen(false)}
-        language={language}
-      />
 
       {/* Proof Upload Modal (Etapa 5) */}
       <ProofUploadModal
@@ -819,6 +1048,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           getOrCreateBuyerSession(publicSlug || flow.public_slug || 'atendimento-oficial', language)
             .sessionId
         }
+        buyerEmail={activeOrder?.buyerEmail}
         onProofSubmitted={(proofUrl) => {
           setActiveOrder((prev) => (prev ? { ...prev, proofUrl } : null));
         }}

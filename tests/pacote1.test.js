@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildSnapshot } from '../api/funnel/publish.js';
+import agentConfigHandler from '../api/agent/config.js';
 import publicChatHandler from '../api/public/chat.js';
 import paymentHandler from '../api/payment.js';
+import { verifyUserSubscription } from '../server/src/clerkService.js';
 import {
   validateSlug,
   savePublication,
   loadPublication,
   clearMemory,
 } from '../server/src/publicationStore.js';
+import { getChatErrorText } from '../src/lib/chatErrors.ts';
 
 function createMockRes() {
   return {
@@ -107,6 +110,16 @@ test('Pacote 1 — validação de slug público', () => {
   assert.equal(validateSlug('').valid, false);
 });
 
+test('Pacote 1 — mensagens amigáveis de erro do chat cobrem falhas reais do backend', () => {
+  const rateLimit = getChatErrorText({ statusCode: 429, language: 'pt' });
+  const generic = getChatErrorText({ statusCode: 500, serverMessage: 'Falha temporal do provedor', language: 'pt' });
+  const english = getChatErrorText({ statusCode: 503, serverMessage: 'Provider unavailable', language: 'en' });
+
+  assert.match(rateLimit, /Limite de mensagens excedido|mensagens excedido/i);
+  assert.match(generic, /Falha temporal do provedor/i);
+  assert.match(english, /Provider unavailable|temporar|try again/i);
+});
+
 test('Pacote 1 — snapshot publica briefing, preço em centavos e link higienizado', () => {
   const snapshot = buildSnapshot({
     flow: buildAutonomousFlow(),
@@ -126,6 +139,261 @@ test('Pacote 1 — snapshot publica briefing, preço em centavos e link higieniz
   assert.ok(snapshot.raw_text.includes('R$ 47,00'));
   assert.equal(snapshot.greeting.pt, 'Olá! Tudo bem?');
   assert.equal(snapshot.greeting.en, 'Hello! How are you?');
+});
+
+test('Pacote 1 — snapshot publica instruções da biblioteca de imagens sem URLs inseguras', () => {
+  const snapshot = buildSnapshot({
+    flow: buildAutonomousFlow({
+      agent_media_library: [
+        {
+          url: 'https://blob.exemplo.com/capa.png',
+          name: 'capa.png',
+          type: 'image/png',
+          size: 1024,
+          description: 'Capa do e-book',
+          sendWhen: 'Quando perguntarem o que vem no produto',
+        },
+        {
+          url: 'javascript:alert(1)',
+          name: 'insegura.png',
+          type: 'image/png',
+          size: 10,
+          description: 'Imagem insegura',
+          sendWhen: 'Nunca',
+        },
+      ],
+    }),
+    userId: 'seller_pacote1',
+    slug: 'pacote1-imagens',
+    status: 'active',
+  });
+
+  assert.deepEqual(snapshot.agent_media_library, [
+    {
+      url: 'https://blob.exemplo.com/capa.png',
+      name: 'capa.png',
+      type: 'image/png',
+      size: 1024,
+      description: 'Capa do e-book',
+      sendWhen: 'Quando perguntarem o que vem no produto',
+    },
+  ]);
+});
+
+test('Pacote 1 — snapshot recupera nome e preço dos dados estruturados', () => {
+  const snapshot = buildSnapshot({
+    flow: buildAutonomousFlow({
+      autonomous_product_name: 'Meu Produto',
+      autonomous_product_price: '',
+      agent_active_config: {
+        version: 2,
+        product_name: 'Meu Produto',
+        raw_text: '',
+        checkout_link: '',
+      },
+      agent_structured_data: {
+        product_name: 'Receitas Fit 200',
+        pricing: { cash_price: 'R$ 19,90' },
+      },
+    }),
+    userId: 'seller_pacote1',
+    slug: 'pacote1-estruturado',
+    status: 'active',
+  });
+
+  assert.equal(snapshot.product_name, 'Receitas Fit 200');
+  assert.equal(snapshot.price_formatted, 'R$ 19,90');
+  assert.equal(snapshot.price_cents, 1990);
+});
+
+test('Pacote 1 — configuração do agente promove nome e preço estruturados', async () => {
+  const previousClerkSecret = process.env.CLERK_SECRET_KEY;
+  delete process.env.CLERK_SECRET_KEY;
+
+  try {
+    const res = createMockRes();
+    await agentConfigHandler(
+      createMockReq({
+        method: 'POST',
+        headers: { 'x-user-id': 'seller_structured_config' },
+        body: {
+          userId: 'seller_structured_config',
+          autonomous_prompt: 'Venda um e-book de receitas fit por R$ 19,90.',
+          autonomous_product_name: '',
+          autonomous_product_price: '',
+          skip_extraction: true,
+          structured_data: {
+            product_name: 'Receitas Fit 200',
+            pricing: { cash_price: 'R$ 19,90' },
+          },
+        },
+      }),
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.config.autonomous_product_name, 'Receitas Fit 200');
+    assert.equal(res.body.config.autonomous_product_price, 'R$ 19,90');
+  } finally {
+    if (previousClerkSecret === undefined) delete process.env.CLERK_SECRET_KEY;
+    else process.env.CLERK_SECRET_KEY = previousClerkSecret;
+  }
+});
+
+test('Pacote 1 — usuário fictício só é liberado no modo de desenvolvimento', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+
+  try {
+    const subscription = await verifyUserSubscription('dev-user');
+    assert.equal(subscription.active, true);
+    assert.equal(subscription.isDevMock, true);
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
+test('Pacote 1 — prévia local consegue iniciar teste real de webhook', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousBlobToken = process.env.BLOB_READ_WRITE_TOKEN;
+  const previousSupabaseUrl = process.env.SUPABASE_URL;
+  const previousSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.NODE_ENV = 'development';
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  clearMemory();
+
+  try {
+    await savePublication({
+      slug: 'dev-webhook-test',
+      seller_id: 'dev-user',
+      status: 'active',
+      payment_config: {
+        integratedProvider: {
+          enabled: true,
+          provider: 'generic',
+          webhookSecretEncrypted: 'test-secret-ciphertext',
+        },
+      },
+    });
+
+    const req = createMockReq({
+      method: 'POST',
+      body: { slug: 'dev-webhook-test' },
+      headers: { 'x-user-id': 'dev-user' },
+    });
+    req.url = '/api/payment/integration-provider-test-start';
+    const res = createMockRes();
+    await paymentHandler(req, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.success, true);
+    assert.match(res.body.webhook.providerTestReference, /^x1test_/);
+  } finally {
+    clearMemory();
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousBlobToken === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = previousBlobToken;
+    if (previousSupabaseUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousSupabaseUrl;
+    if (previousSupabaseKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousSupabaseKey;
+  }
+});
+
+test('Pacote 1 — snapshot cria URL id única por publicação e aceita os novos provedores genéricos', () => {
+  const previousEncryptionKey = process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY;
+  process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY = 'test-webhook-encryption-key';
+
+  try {
+    const createSnapshot = (slug) =>
+      buildSnapshot({
+        flow: buildAutonomousFlow({
+          payment_config: {
+            integratedProvider: {
+              enabled: true,
+              provider: 'eduzz',
+              webhookSecret: 'checkout-secret',
+            },
+          },
+        }),
+        userId: 'seller_pacote1',
+        slug,
+        status: 'active',
+      });
+
+    const first = createSnapshot('webhook-one');
+    const second = createSnapshot('webhook-two');
+    const firstProvider = first.payment_config.integratedProvider;
+
+    assert.equal(firstProvider.provider, 'eduzz');
+    assert.match(firstProvider.webhookId, /^[a-f0-9]{36}$/);
+    assert.notEqual(firstProvider.webhookId, second.payment_config.integratedProvider.webhookId);
+    assert.notEqual(firstProvider.webhookSecretEncrypted, 'checkout-secret');
+  } finally {
+    if (previousEncryptionKey === undefined) delete process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY;
+    else process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY = previousEncryptionKey;
+  }
+});
+
+test('Pacote 1 — configuração devolve URL de webhook com o identificador daquela publicação', async () => {
+  const envNames = [
+    'NODE_ENV',
+    'PAYMENT_WEBHOOK_ENCRYPTION_KEY',
+    'BLOB_READ_WRITE_TOKEN',
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_URL',
+    'VITE_SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_URL',
+  ];
+  const previousEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  process.env.NODE_ENV = 'development';
+  process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY = 'test-webhook-encryption-key';
+  for (const name of envNames.slice(2)) delete process.env[name];
+  clearMemory();
+
+  try {
+    const snapshot = buildSnapshot({
+      flow: buildAutonomousFlow({
+        payment_config: {
+          integratedProvider: {
+            enabled: true,
+            provider: 'generic',
+            webhookSecret: 'checkout-secret',
+          },
+        },
+      }),
+      userId: 'dev-user',
+      slug: 'webhook-url-local',
+      status: 'active',
+    });
+    await savePublication(snapshot);
+
+    const req = createMockReq({
+      method: 'GET',
+      query: { slug: snapshot.slug },
+      headers: { 'x-user-id': 'dev-user', host: 'localhost:5173' },
+    });
+    req.url = '/api/payment/webhook-config';
+    const res = createMockRes();
+    await paymentHandler(req, res);
+
+    assert.equal(res.statusCode, 200);
+    const webhookUrl = new URL(res.body.webhook.webhookUrl);
+    assert.equal(webhookUrl.searchParams.get('slug'), snapshot.slug);
+    assert.equal(webhookUrl.searchParams.get('webhookId'), snapshot.payment_config.integratedProvider.webhookId);
+  } finally {
+    clearMemory();
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test('Pacote 1 — snapshot rejeita link de checkout malicioso', () => {

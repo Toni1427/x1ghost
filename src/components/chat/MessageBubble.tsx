@@ -138,7 +138,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           <div className="mb-2 -mx-1.5 -mt-1 rounded-t-xl overflow-hidden">
             <img
               src={node.mediaUrl}
-              alt="Media"
+              alt={node.uploadedImageName || 'Imagem enviada'}
               className="w-full max-h-72 object-cover rounded-xl"
               loading="lazy"
             />

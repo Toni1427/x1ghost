@@ -7,12 +7,15 @@ import { detectLanguage, getClerkLocalization } from './lib/i18n';
 import { ChatContainer } from './components/chat/ChatContainer';
 import { PublicChatPage } from './components/chat/PublicChatPage';
 import { FlowBuilder } from './components/admin/FlowBuilder';
-import { CheckoutSettings } from './components/admin/CheckoutSettings';
 import { OrdersPanel } from './components/admin/OrdersPanel';
-import { ReverseEngineer } from './components/admin/ReverseEngineer';
+import { SmartGenerator } from './components/admin/SmartGenerator';
 import { AuthPage } from './components/auth/AuthPage';
 import { SubscriptionBlockedModal } from './components/auth/SubscriptionBlockedModal';
 import { ProfileSettingsModal } from './components/chat/ProfileSettingsModal';
+import {
+  clearChatSimulatorSession,
+  getChatSimulatorStorageKey,
+} from './lib/chatSimulatorSession';
 import {
   Smartphone,
   Maximize2,
@@ -45,7 +48,7 @@ type DashboardUser = {
 const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = true }) => {
   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
-  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'reverse' | 'checkout'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'smart-generator' | 'checkout'>('chat');
   const [isMobileFrame, setIsMobileFrame] = useState(true);
   const [chatKey, setChatKey] = useState(0);
   const [isServerBlocked, setIsServerBlocked] = useState(false);
@@ -100,6 +103,14 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               autonomous_product_price: data.autonomous_product_price || prev.autonomous_product_price,
               autonomous_checkout_link: data.autonomous_checkout_link || prev.autonomous_checkout_link,
               ...(data.flow || {}),
+              agent_structured_data:
+                data.structured_data ||
+                data.flow?.agent_structured_data ||
+                prev.agent_structured_data,
+              agent_active_config:
+                data.active_config ||
+                data.flow?.agent_active_config ||
+                prev.agent_active_config,
             };
             localStorage.setItem(storageKey, JSON.stringify(merged));
             return merged;
@@ -119,6 +130,9 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
   // Restart chat simulation
   const handleRestartChat = () => {
+    clearChatSimulatorSession(
+      getChatSimulatorStorageKey(clerkUserId, flow.id)
+    );
     setChatKey((prev) => prev + 1);
   };
 
@@ -128,22 +142,10 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
   };
 
   const handleImportFlow = (newFlow: FlowConfig) => {
+    clearChatSimulatorSession(
+      getChatSimulatorStorageKey(clerkUserId, newFlow.id)
+    );
     handleUpdateFlow(newFlow);
-    setActiveTab('chat');
-    handleRestartChat();
-  };
-
-  const handleUpdateAgentConfig = (config: any, systemPrompt: string) => {
-    // Aplica configuração do agente autônomo no flow
-    handleUpdateFlow({
-      ...flow,
-      mode: 'autonomous',
-      autonomous_prompt: systemPrompt,
-      autonomous_product_name: config.product_name,
-      autonomous_product_price: config.product_price,
-      autonomous_checkout_link: config.checkout_link,
-      agent_active_config: config,
-    });
     setActiveTab('chat');
     handleRestartChat();
   };
@@ -232,15 +234,15 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             </button>
 
             <button
-              onClick={() => setActiveTab('reverse')}
+              onClick={() => setActiveTab('smart-generator')}
               className={`whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'reverse'
+                activeTab === 'smart-generator'
                   ? 'bg-black text-[#00FF00] border border-[#00FF00]/50 shadow-[0_0_8px_rgba(0,255,0,0.3)] font-bold'
                   : 'text-gray-400 hover:text-white'
               }`}
             >
               <Cpu className="w-3.5 h-3.5 shrink-0" />
-              <span>Espião Ghost</span>
+              <span>Gerador Smart X1</span>
             </button>
 
             <button
@@ -252,7 +254,10 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               }`}
             >
               <Zap className="w-3.5 h-3.5 text-[#00FF00] shrink-0" />
-              <span>Gateways de Pagamento</span>
+              <span className="flex flex-col items-start leading-tight">
+                <span>Checkout e Pagamentos</span>
+                <span className="text-[9px] font-normal opacity-75">Pixels e Rastreamento</span>
+              </span>
             </button>
           </div>
 
@@ -350,16 +355,16 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 <ShoppingBag className="w-4 h-4 shrink-0" /> Pedidos & Vendas
               </button>
               <button
-                onClick={() => { setActiveTab('reverse'); setIsMobileMenuOpen(false); }}
-                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'reverse' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+                onClick={() => { setActiveTab('smart-generator'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'smart-generator' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
               >
-                <Cpu className="w-4 h-4 shrink-0" /> Espião Ghost
+                <Cpu className="w-4 h-4 shrink-0" /> Gerador Smart X1
               </button>
               <button
                 onClick={() => { setActiveTab('checkout'); setIsMobileMenuOpen(false); }}
                 className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'checkout' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
               >
-                <Zap className="w-4 h-4 shrink-0" /> Gateways de Pagamento
+                <Zap className="w-4 h-4 shrink-0" /> Checkout, Pagamentos, Pixels e Rastreamento
               </button>
 
               <div className="border-t border-[#222] mt-1 pt-2 flex items-center justify-between gap-2">
@@ -404,7 +409,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
               }`}
             >
               <ChatContainer
-                key={chatKey}
+                key={`${clerkUserId || 'local'}:${flow.id}:${chatKey}`}
                 flow={flow}
                 language={language}
                 onLanguageChange={handleLanguageChange}
@@ -417,17 +422,19 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
           </div>
         )}
 
-        {activeTab === 'builder' && (
-          <div className="w-full h-full">
-            <FlowBuilder
-              flow={flow}
-              onUpdateFlow={handleUpdateFlow}
-              activeLanguage={language}
-              onLanguageChange={setLanguage}
-              userId={clerkUserId}
-            />
-          </div>
-        )}
+        <div
+          className={`w-full h-full ${activeTab === 'builder' || activeTab === 'checkout' ? '' : 'hidden'}`}
+          aria-hidden={activeTab !== 'builder' && activeTab !== 'checkout'}
+        >
+          <FlowBuilder
+            flow={flow}
+            onUpdateFlow={handleUpdateFlow}
+            activeLanguage={language}
+            onLanguageChange={setLanguage}
+            userId={clerkUserId}
+            view={activeTab === 'checkout' ? 'checkout' : 'agent'}
+          />
+        </div>
 
         {activeTab === 'orders' && (
           <div className="w-full h-full">
@@ -435,25 +442,12 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
           </div>
         )}
 
-        {activeTab === 'reverse' && (
+        {activeTab === 'smart-generator' && (
           <div className="w-full h-full">
-            <ReverseEngineer
-              onUpdateAgentConfig={handleUpdateAgentConfig}
-              activeLanguage={language}
-              userId={clerkUserId}
-            />
+            <SmartGenerator activeLanguage={language} />
           </div>
         )}
 
-        {activeTab === 'checkout' && (
-          <div className="w-full h-full">
-            <CheckoutSettings
-              flow={flow}
-              onUpdateFlow={setFlow}
-              userId={clerkUserId}
-            />
-          </div>
-        )}
       </main>
 
       {/* WhatsApp Profile Customization Modal */}

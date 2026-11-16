@@ -124,19 +124,47 @@ export async function safeFetch(urlString, options = {}) {
   );
 
   try {
-    const response = await fetch(validation.url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
-      },
-      redirect: 'follow',
-    });
+    const maxRedirects = options.maxRedirects ?? 5;
+    let currentUrl = validation.url;
+    let response;
+
+    for (let redirects = 0; ; redirects += 1) {
+      response = await fetch(currentUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+        },
+        redirect: 'manual',
+      });
+
+      if (![301, 302, 303, 307, 308].includes(response.status)) break;
+
+      const location = response.headers.get('location');
+      if (!location) break;
+      if (redirects >= maxRedirects) {
+        throw new Error(`O site excedeu o limite de ${maxRedirects} redirecionamentos.`);
+      }
+
+      const redirectUrl = new URL(location, currentUrl).toString();
+      const redirectValidation = validateUrlForScrape(redirectUrl);
+      if (!redirectValidation.valid || !redirectValidation.url) {
+        const err = new Error(
+          redirectValidation.reason || 'Redirecionamento para URL bloqueada por segurança.'
+        );
+        err.statusCode = 400;
+        err.code = 'SSRF_BLOCKED';
+        throw err;
+      }
+
+      await response.body?.cancel();
+      currentUrl = redirectValidation.url;
+    }
 
     if (!response.ok) {
-      throw new Error(`Servidor retornou HTTP ${response.status} para ${validation.url}`);
+      throw new Error(`Servidor retornou HTTP ${response.status} para ${currentUrl}`);
     }
 
     const contentLength = response.headers.get('content-length');
@@ -170,7 +198,7 @@ export async function safeFetch(urlString, options = {}) {
     const html = buffer.toString('utf-8', 0, totalBytes);
 
     return {
-      url: validation.url,
+      url: currentUrl,
       status: response.status,
       contentType: response.headers.get('content-type') || 'text/html',
       html,

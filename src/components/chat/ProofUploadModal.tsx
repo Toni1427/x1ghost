@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Upload, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 interface ProofUploadModalProps {
@@ -7,6 +7,7 @@ interface ProofUploadModalProps {
   orderId: string;
   publicId?: string;
   buyerSessionId: string;
+  buyerEmail?: string;
   onProofSubmitted: (proofUrl: string) => void;
 }
 
@@ -16,6 +17,7 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
   orderId,
   publicId,
   buyerSessionId,
+  buyerEmail,
   onProofSubmitted,
 }) => {
   const [file, setFile] = useState<File | null>(null);
@@ -23,8 +25,17 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [email, setEmail] = useState<string>(buyerEmail || '');
+
+  // Se o comprador já salvou o e-mail no cartão, o modal abre preenchido.
+  useEffect(() => {
+    if (isOpen && buyerEmail && !email) setEmail(buyerEmail);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, buyerEmail]);
 
   if (!isOpen) return null;
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
@@ -57,6 +68,12 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
+      setError('Digite seu e-mail para receber seu produto também por e-mail.');
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
 
@@ -74,6 +91,7 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
               buyerSessionId,
               base64: base64Data,
               mimeType: file.type,
+              buyerEmail: normalizedEmail,
             }),
           });
 
@@ -127,7 +145,7 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
               </div>
               <h4 className="font-bold text-sm text-white">Comprovante Recebido!</h4>
               <p className="text-xs text-gray-300 leading-relaxed px-2">
-                O pagamento ainda precisa ser verificado pelo vendedor no extrato bancário. Assim que confirmado, sua entrega será liberada automaticamente aqui no chat!
+                O pagamento ainda precisa ser verificado pelo vendedor no extrato bancário. Assim que confirmado, sua entrega será liberada automaticamente aqui no chat e no seu e-mail!
               </p>
             </div>
           ) : (
@@ -135,6 +153,22 @@ export const ProofUploadModal: React.FC<ProofUploadModalProps> = ({
               <p className="text-xs text-gray-300 leading-relaxed">
                 Anexe o comprovante da transferência Pix {publicId ? `do pedido ${publicId}` : ''} para agilizar a conferência:
               </p>
+
+              {/* E-mail do comprador (para envio do produto) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-[#8696a0] mb-1">
+                  Seu e-mail <span className="text-[#00a884]">(para receber seu produto também por e-mail)</span>
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="seunome@email.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  className="w-full bg-[#111b21] border border-[#2a3942] rounded-lg px-2.5 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#00a884] transition-colors"
+                />
+              </div>
 
               {/* Upload Drop Zone */}
               <label className="border-2 border-dashed border-[#2a3942] hover:border-[#00a884] rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#111b21]">

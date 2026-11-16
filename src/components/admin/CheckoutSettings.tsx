@@ -1,187 +1,116 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FlowConfig } from '../../types';
-import { Webhook, Zap, Copy, Check, Activity, BarChart2, ShieldCheck, Save, Loader2, CheckCircle2 } from 'lucide-react';
+import { BarChart2, ShieldCheck, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 interface CheckoutSettingsProps {
   flow: FlowConfig;
   onUpdateFlow: (updated: FlowConfig) => void;
   userId?: string;
+  embedded?: boolean;
 }
 
-export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({ flow, onUpdateFlow, userId }) => {
-  const [copied, setCopied] = useState(false);
-  const [webhookLog, setWebhookLog] = useState<string[]>([]);
+export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+  flow,
+  onUpdateFlow,
+  userId,
+  embedded = false,
+}) => {
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [settingsSavedMessage, setSettingsSavedMessage] = useState<string | null>(null);
-
-  const webhookUrl = `${window.location.origin}/api/webhook`;
+  const editedPixelFields = useRef(new Set<'metaPixelId' | 'tiktokPixelId'>());
+  const editedPixelValues = useRef<{ metaPixelId?: string; tiktokPixelId?: string }>({});
+  const latestFlow = useRef(flow);
+  latestFlow.current = flow;
 
   // Load existing tracking settings on mount from Supabase
   useEffect(() => {
     if (!userId) return;
-    supabase
-      .from('settings')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
+    let cancelled = false;
+    const loadTrackingSettings = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('settings')
+          .select('*')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (cancelled) return;
+        if (error) {
+          setSettingsSavedMessage('Não foi possível carregar os pixels salvos.');
+          return;
+        }
         if (data) {
+          const currentFlow = latestFlow.current;
           onUpdateFlow({
-            ...flow,
-            metaPixelId: data.meta_pixel_id ?? flow.metaPixelId,
-            tiktokPixelId: data.tiktokPixelId ?? flow.tiktokPixelId,
+            ...currentFlow,
+            metaPixelId: editedPixelFields.current.has('metaPixelId')
+              ? editedPixelValues.current.metaPixelId ?? currentFlow.metaPixelId
+              : data.meta_pixel_id ?? currentFlow.metaPixelId,
+            tiktokPixelId: editedPixelFields.current.has('tiktokPixelId')
+              ? editedPixelValues.current.tiktokPixelId ?? currentFlow.tiktokPixelId
+              : data.tiktok_pixel_id ?? currentFlow.tiktokPixelId,
           });
         }
-      });
-  }, [userId]);
-
-  const copyWebhookUrl = async () => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(webhookUrl);
-      } else {
-        const textArea = document.createElement('textarea');
-        textArea.value = webhookUrl;
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textArea);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Erro ao carregar pixels:', error);
+        setSettingsSavedMessage('Erro ao carregar pixels salvos.');
       }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy', err);
-    }
-  };
+    };
+    void loadTrackingSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const handleSaveTracking = async () => {
     setIsSavingSettings(true);
     setSettingsSavedMessage(null);
     try {
+      if (!userId) throw new Error('Faça login para salvar os pixels.');
+
       const { error } = await supabase.from('settings').upsert({
-        user_id: userId || 'anonymous',
+        user_id: userId,
         meta_pixel_id: flow.metaPixelId || null,
         tiktok_pixel_id: flow.tiktokPixelId || null,
-        webhook_url: webhookUrl,
         updated_at: new Date().toISOString(),
       });
-      if (error) console.warn('[Settings] Supabase settings notice:', error);
+      if (error) throw error;
 
-      try {
-        await supabase.from('configuracoes').upsert({
-          user_id: userId || 'anonymous',
-          meta_pixel_id: flow.metaPixelId || null,
-          tiktok_pixel_id: flow.tiktokPixelId || null,
-          webhook_url: webhookUrl,
-          updated_at: new Date().toISOString(),
-        });
-      } catch (cErr) {
-        // ignore
-      }
-
-      setSettingsSavedMessage('Configurações salvas no Supabase!');
+      setSettingsSavedMessage('IDs de pixel salvos.');
       setTimeout(() => setSettingsSavedMessage(null), 3000);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Erro ao salvar settings:', err);
-      setSettingsSavedMessage('Erro ao salvar configurações no Supabase.');
+      setSettingsSavedMessage(
+        err instanceof Error ? err.message : 'Erro ao salvar os pixels no Supabase.'
+      );
     } finally {
       setIsSavingSettings(false);
     }
   };
 
-  const simulateGatewayEvent = async (eventType: 'purchase_approved' | 'pix_generated') => {
-    const fakePayload = {
-      event: eventType,
-      transaction_id: `evt_${Math.random().toString(36).substring(7)}`,
-      product: {
-        id: 'prod_ghost_9988',
-        name: flow.name,
-      },
-      client: {
-        name: 'Cliente Internacional Teste',
-        email: 'lead@exemplo.com',
-        phone: '+5511999998888',
-      },
-      payment: {
-        method: eventType === 'pix_generated' ? 'pix' : 'credit_card',
-        amount: 47.0,
-        currency: 'BRL',
-        status: eventType === 'purchase_approved' ? 'paid' : 'waiting_payment',
-      },
-      created_at: new Date().toISOString(),
-    };
-
-    try {
-      const res = await fetch('/api/webhook', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fakePayload),
-      });
-
-      const statusText = res.ok ? 'Status OK (200)' : `Status ${res.status}`;
-      const entry = `[${new Date().toLocaleTimeString()}] Evento Recebido (${eventType}): ${statusText}`;
-      setWebhookLog((prev) => [entry, ...prev.slice(0, 9)]);
-
-      if (eventType === 'purchase_approved') {
-        window.dispatchEvent(new CustomEvent('x1_payment_approved'));
-      }
-    } catch (err: any) {
-      const entry = `[${new Date().toLocaleTimeString()}] Erro no envio (${eventType}): ${err.message}`;
-      setWebhookLog((prev) => [entry, ...prev.slice(0, 9)]);
-    }
-  };
-
   return (
-    <div className="h-full bg-black text-slate-100 p-4 md:p-8 overflow-y-auto custom-scrollbar">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className={embedded ? 'space-y-4' : 'h-full overflow-y-auto bg-black p-4 text-slate-100 custom-scrollbar md:p-8'}>
+      <div className={embedded ? 'space-y-4' : 'mx-auto max-w-3xl space-y-6'}>
+        {!embedded && (
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00FF00]/10 border border-[#00FF00]/40 text-[#00FF00] text-xs font-black uppercase tracking-wider mb-2.5">
             <ShieldCheck className="w-3.5 h-3.5" /> X1 GHOST • CHECKOUT & PIXELS
           </div>
           <h2 className="text-2xl font-black text-white flex items-center gap-2">
-            Gateways de Pagamento
+            Pixels e Rastreamento
           </h2>
           <p className="text-xs sm:text-sm text-gray-400 mt-1">
-            Informe o link de checkout da sua plataforma de vendas (<strong>qualquer gateway de pagamento</strong>)
-            e dispare eventos no Meta Pixel e TikTok.
+            Gerencie checkout, pagamentos, entrega e rastreamento dos anúncios nesta área.
           </p>
         </div>
-
-        {/* Webhook Endpoint Card */}
-        <div className="bg-[#0c0c0c] border border-[#1a1a1a] rounded-2xl p-5 space-y-3.5 shadow-xl">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#00FF00]">
-            <Webhook className="w-4 h-4" />
-            <span>URL do Webhook (Postback Multi-Gateway)</span>
-          </div>
-          <p className="text-xs text-gray-400 leading-relaxed">
-            Copie a URL abaixo e cole na seção de <strong>Webhooks/Postbacks</strong> da sua plataforma de vendas
-            (<strong>qualquer gateway de pagamento</strong>) para que a IA do <strong className="text-white">X1 Ghost</strong>
-            seja notificada em tempo real sobre vendas e PIX gerados:
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              readOnly
-              value={webhookUrl}
-              className="flex-1 bg-black border border-[#222] rounded-xl px-3.5 py-2.5 text-xs text-gray-200 font-mono select-all focus:outline-none"
-            />
-            <button
-              onClick={copyWebhookUrl}
-              className="bg-[#00FF00] hover:bg-[#1aff1a] text-black font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-neon uppercase tracking-wider"
-            >
-              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? 'Copiado!' : 'Copiar URL'}</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* Pixels and Tracking */}
         <div className="bg-[#0c0c0c] border border-[#1a1a1a] rounded-2xl p-5 space-y-4 shadow-xl">
           <div className="flex items-center gap-2 text-sm font-bold text-blue-400">
             <BarChart2 className="w-4 h-4" />
-            <span>Rastreamento de Tráfego Pago (Pixels)</span>
+            <span>{embedded ? 'Pixels e Rastreamento' : 'Rastreamento de Tráfego Pago (Pixels)'}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -192,8 +121,16 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({ flow, onUpda
               <input
                 type="text"
                 placeholder="Ex: 123456789012345"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={flow.metaPixelId || ''}
-                onChange={(e) => onUpdateFlow({ ...flow, metaPixelId: e.target.value })}
+                onChange={(e) => {
+                  editedPixelFields.current.add('metaPixelId');
+                  editedPixelValues.current.metaPixelId = e.target.value;
+                  latestFlow.current = { ...latestFlow.current, metaPixelId: e.target.value };
+                  onUpdateFlow(latestFlow.current);
+                }}
                 className="w-full px-3.5 py-2.5 bg-black border border-[#222] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00] font-mono transition-colors"
               />
             </div>
@@ -205,25 +142,38 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({ flow, onUpda
               <input
                 type="text"
                 placeholder="Ex: C8XXXXXXX"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={flow.tiktokPixelId || ''}
-                onChange={(e) => onUpdateFlow({ ...flow, tiktokPixelId: e.target.value })}
+                onChange={(e) => {
+                  editedPixelFields.current.add('tiktokPixelId');
+                  editedPixelValues.current.tiktokPixelId = e.target.value;
+                  latestFlow.current = { ...latestFlow.current, tiktokPixelId: e.target.value };
+                  onUpdateFlow(latestFlow.current);
+                }}
                 className="w-full px-3.5 py-2.5 bg-black border border-[#222] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00] font-mono transition-colors"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-[#1a1a1a]">
+          <p className="text-[11px] text-gray-500">
+            Os IDs são armazenados na sua conta. A instalação e o disparo dos eventos dos pixels ainda não estão ativos no atendimento.
+          </p>
+
+          <div className="flex flex-col items-stretch gap-3 border-t border-[#1a1a1a] pt-3 sm:flex-row sm:items-center sm:justify-between">
             {settingsSavedMessage ? (
-              <span className="text-xs text-[#00FF00] flex items-center gap-1 font-bold">
+              <span className="text-center text-xs text-[#00FF00] flex items-center justify-center gap-1 font-bold sm:justify-start">
                 <CheckCircle2 className="w-3.5 h-3.5" /> {settingsSavedMessage}
               </span>
             ) : (
-              <span className="text-[11px] text-gray-500">Sincroniza automaticamente com o Supabase.</span>
+              <span className="text-center text-[11px] text-gray-500 sm:text-left">Sincroniza automaticamente com o Supabase.</span>
             )}
             <button
+              type="button"
               onClick={handleSaveTracking}
               disabled={isSavingSettings}
-              className="bg-[#00FF00] hover:bg-[#1aff1a] text-black font-black px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-neon uppercase tracking-wider disabled:opacity-50"
+              className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[#00FF00] px-4 py-2 text-center text-xs font-black uppercase tracking-wider text-black shadow-neon transition-all hover:bg-[#1aff1a] disabled:opacity-50 sm:w-auto"
             >
               {isSavingSettings ? (
                 <>
@@ -240,41 +190,6 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({ flow, onUpda
           </div>
         </div>
 
-        {/* Webhook Simulator & Event Log */}
-        <div className="bg-[#0c0c0c] border border-[#1a1a1a] rounded-2xl p-5 space-y-3.5 shadow-xl">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#00FF00]">
-              <Activity className="w-4 h-4" />
-              <span>Testar Disparo de Webhook (Simulador)</span>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => simulateGatewayEvent('pix_generated')}
-                className="bg-[#181818] hover:bg-[#222] text-gray-300 border border-[#2a2a2a] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-              >
-                Simular PIX Gerado
-              </button>
-              <button
-                onClick={() => simulateGatewayEvent('purchase_approved')}
-                className="bg-[#00FF00] hover:bg-[#1aff1a] text-black px-3 py-1.5 rounded-lg text-xs font-black transition-all shadow-neon"
-              >
-                Simular Compra Aprovada
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-black border border-[#1f241f] rounded-xl p-3 font-mono text-xs text-gray-300 min-h-24 max-h-48 overflow-y-auto custom-scrollbar">
-            {webhookLog.length === 0 ? (
-              <span className="text-gray-600">Nenhum evento disparado ainda. Use os botões acima para simular.</span>
-            ) : (
-              webhookLog.map((log, i) => (
-                <div key={i} className="py-0.5 text-[#00FF00]">
-                  {log}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
       </div>
     </div>
   );

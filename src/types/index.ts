@@ -147,6 +147,15 @@ export interface AgentActiveConfig {
   validation_status?: 'valid' | 'has_conflicts' | 'missing_critical';
 }
 
+export interface AgentMediaAsset {
+  url: string;
+  name: string;
+  type: string;
+  size: number;
+  description?: string;
+  sendWhen?: string;
+}
+
 export interface FlowConfig {
   id: string;
   name: string;
@@ -155,6 +164,8 @@ export interface FlowConfig {
   autonomous_product_name?: string;
   autonomous_product_price?: string; // Mantido para compatibilidade e migração idempotente
   autonomous_checkout_link?: string;
+  agent_media_library?: AgentMediaAsset[];
+  agent_additional_instructions?: string;
   agent_structured_data?: StructuredProductData;
   agent_active_config?: AgentActiveConfig;
   agent_version?: number;
@@ -293,11 +304,31 @@ export interface ExternalLinkConfig {
 
 export interface IntegratedProviderConfig {
   enabled: boolean;
-  provider: 'mercadopago' | 'asaas' | 'stripe' | 'generic' | 'pending';
+  provider:
+    | 'kiwify'
+    | 'kirvano'
+    | 'mercadopago'
+    | 'stripe'
+    | 'hotmart'
+    | 'eduzz'
+    | 'monetizze'
+    | 'braip'
+    | 'ticto'
+    | 'herospark'
+    | 'cakto'
+    | 'generic'
+    | 'pending';
   status: 'not_configured' | 'pending_credentials' | 'sandbox' | 'production' | 'error';
   environment?: 'sandbox' | 'production';
   webhookUrl?: string;
+  webhookSecret?: string;
+  webhookSecretEncrypted?: string;
+  mercadoPagoAccessToken?: string;
+  mercadoPagoAccessTokenEncrypted?: string;
   autoPdfDelivery?: boolean;
+  providerTestReference?: string;
+  serverTestPassedAt?: string;
+  providerTestPassedAt?: string;
 }
 
 export interface DeliveryConfig {
@@ -356,6 +387,7 @@ export interface Order {
   sellerId: string;
   slug: string;
   buyerSessionId: string;
+  buyerEmail?: string; // E-mail do comprador para envio do produto (preenchido no cartão de pagamento ou capturado do gateway)
   productName: string;
   amountCents: number; // Centavos exatos para cálculos sem floating point errors
   amountFormatted: string; // Ex: "R$ 19,90"

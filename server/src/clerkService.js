@@ -22,6 +22,14 @@ function getClerkHeaders() {
 export async function verifyUserSubscription(userId) {
   const headers = getClerkHeaders();
 
+  if (process.env.NODE_ENV !== 'production' && userId === 'dev-user') {
+    return {
+      active: true,
+      status: 'active',
+      isDevMock: true,
+    };
+  }
+
   // If CLERK_SECRET_KEY is not configured yet, allow development mode
   if (!headers || !userId) {
     return {

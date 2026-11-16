@@ -166,6 +166,19 @@ test('4. Endpoint Público (/api/public/chat) - Carga de Atendimento Válido e S
     product_name: 'Treinamento Avançado',
     checkout_link: 'https://pay.kirvano.com/treinamento',
     defaultLanguage: 'pt',
+    payment_config: {
+      integratedProvider: {
+        enabled: true,
+        provider: 'generic',
+        status: 'pending_credentials',
+        webhookSecretEncrypted: 'encrypted-private-secret',
+        mercadoPagoAccessTokenEncrypted: 'encrypted-mercado-pago-token',
+      },
+      delivery: {
+        type: 'digital_file',
+        digitalFile: { fileName: 'produto.pdf', fileUrl: 'https://private.example/produto.pdf' },
+      },
+    },
   });
 
   const req = {
@@ -188,6 +201,9 @@ test('4. Endpoint Público (/api/public/chat) - Carga de Atendimento Válido e S
   assert.strictEqual(res.body.userId, undefined, 'userId do vendedor NUNCA pode ser exposto publicamente');
   assert.strictEqual(res.body.autonomous_prompt, undefined, 'Prompt interno do vendedor NUNCA pode ser exposto ao comprador');
   assert.strictEqual(res.body.clerkSecret, undefined, 'Segredos de infraestrutura não podem ser expostos');
+  assert.equal(JSON.stringify(res.body).includes('encrypted-private-secret'), false);
+  assert.equal(JSON.stringify(res.body).includes('encrypted-mercado-pago-token'), false);
+  assert.equal(JSON.stringify(res.body).includes('private.example/produto.pdf'), false);
 });
 
 test('5. Endpoint Público - Tratamento Elegante de Atendimento Inexistente e Desativado', async () => {

@@ -6,6 +6,11 @@ import {
   isBlockedHost,
   safeFetch,
 } from '../server/src/urlSecurity.js';
+import {
+  extractPageContent,
+  PAGE_UNREADABLE_MESSAGE,
+  readPageContent,
+} from '../server/src/pageContent.js';
 
 // ============================================================
 // TESTES DE SEGURANÇA SSRF (Server-Side Request Forgery)
@@ -128,5 +133,103 @@ test('safeFetch: lança erro para protocolo inválido', async () => {
   } catch (err) {
     assert.equal(err.code, 'SSRF_BLOCKED');
     assert.equal(err.statusCode, 400);
+  }
+});
+
+test('safeFetch: revalida o destino de redirecionamentos', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(null, {
+      status: 302,
+      headers: { location: 'http://127.0.0.1/admin' },
+    });
+
+  try {
+    await assert.rejects(
+      safeFetch('https://example.com/'),
+      (error) => error.code === 'SSRF_BLOCKED'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('extração da página inclui metadados, headlines e conteúdo visível', () => {
+  const content = extractPageContent(`
+    <html><head>
+      <title>Curso de exemplo</title>
+      <meta name="description" content="Aprenda uma nova habilidade com um método prático">
+      <meta property="og:title" content="Oferta especial">
+    </head><body>
+      <nav>Menu ignorado</nav>
+      <h1>Transforme sua rotina com aulas práticas</h1>
+      <p>Conteúdo detalhado da oferta para ajudar você a alcançar seus objetivos.</p>
+      <button>Quero começar agora</button>
+      <script>texto que não deve ser analisado</script>
+    </body></html>
+  `);
+
+  assert.match(content, /Título: Curso de exemplo/);
+  assert.match(content, /Descrição: Aprenda uma nova habilidade/);
+  assert.match(content, /Transforme sua rotina/);
+  assert.match(content, /Quero começar agora/);
+  assert.doesNotMatch(content, /Menu ignorado|texto que não deve ser analisado/);
+  assert.ok(PAGE_UNREADABLE_MESSAGE.includes('Cola aqui a copy ou o print'));
+});
+
+test('leitor tenta Jina quando o HTML direto não tem 500 caracteres', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, options) => {
+    calls.push({ url: String(input), options });
+    if (calls.length === 1) {
+      return new Response('<html><body><h1>Página dinâmica</h1></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    return new Response('Conteúdo limpo da página. '.repeat(30), {
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+    });
+  };
+
+  try {
+    const result = await readPageContent('https://example.com/sales');
+    assert.equal(result.scrapeInfo.method, 'jina-reader');
+    assert.ok(result.scrapeInfo.extractedCharacters >= 500);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].options.redirect, 'manual');
+    assert.match(calls[0].options.headers['User-Agent'], /Chrome/);
+    assert.equal(calls[1].url, 'https://r.jina.ai/https://example.com/sales');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('leitor retorna mensagem clara se o fetch e o Jina ficam abaixo de 500 caracteres', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).startsWith('https://r.jina.ai/')) {
+      return new Response('Texto insuficiente. '.repeat(5), {
+        status: 200,
+        headers: { 'content-type': 'text/plain' },
+      });
+    }
+    return new Response('<html><body><h1>Página curta</h1></body></html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+  };
+
+  try {
+    await assert.rejects(
+      readPageContent('https://example.com/short'),
+      (error) =>
+        error.code === 'PAGE_UNREADABLE' &&
+        error.message === PAGE_UNREADABLE_MESSAGE
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

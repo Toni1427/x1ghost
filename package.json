@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node server/src/index.js",
-    "test": "node --experimental-strip-types tests/etapa2.test.js && node --experimental-strip-types tests/etapa3.test.js && node --experimental-strip-types tests/etapa4.test.js && node --experimental-strip-types tests/etapa5.test.js && node --experimental-strip-types tests/pacote1.test.js && node --experimental-strip-types tests/pacote3.test.js",
+    "test": "node --experimental-strip-types tests/etapa2.test.js && node --experimental-strip-types tests/etapa3.test.js && node --experimental-strip-types tests/etapa4.test.js && node --experimental-strip-types tests/etapa5.test.js && node --experimental-strip-types tests/pacote1.test.js && node --experimental-strip-types tests/pacote3.test.js && node --experimental-strip-types tests/webhookSecurity.test.js && node --experimental-strip-types tests/smartGenerator.test.js && node --experimental-strip-types tests/guidedAgentPrompt.test.js && node --experimental-strip-types tests/agentTextInput.test.js && node --experimental-strip-types tests/paymentClaim.test.js && node --experimental-strip-types tests/chatMedia.test.js && node --experimental-strip-types tests/chatSimulatorSession.test.js && node --experimental-strip-types tests/chatErrors.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

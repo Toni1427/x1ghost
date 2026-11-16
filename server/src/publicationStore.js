@@ -391,3 +391,32 @@ export async function updatePublicationStatus(slug, status, sellerId) {
     updated_at: new Date().toISOString(),
   });
 }
+
+export async function updatePublicationData(slug, sellerId, update) {
+  const { publication } = await loadPublication(slug);
+  if (!publication) {
+    const err = new Error('Atendimento não encontrado para este identificador.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!sellerId || publication.seller_id !== sellerId) {
+    const err = new Error('Este atendimento pertence a outro vendedor.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const updated = typeof update === 'function' ? update(publication) : null;
+  if (!updated || typeof updated !== 'object') {
+    const err = new Error('Atualização do atendimento inválida.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  await savePublication({
+    ...updated,
+    slug: publication.slug,
+    seller_id: publication.seller_id,
+    updated_at: new Date().toISOString(),
+  });
+  return updated;
+}

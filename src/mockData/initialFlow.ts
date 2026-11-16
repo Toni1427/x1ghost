@@ -123,7 +123,9 @@ export const defaultFlow: FlowConfig = {
         es: '⚡ ¡ACCESO INMEDIATO HABILITADO CON DESCUENTO EXCLUSIVO!\n\n✅ Acceso vitalicio a la plataforma\n✅ Soporte VIP por WhatsApp\n✅ Garantía incondicional de 7 días o tu dinero de vuelta.',
       },
       checkoutOffer: {
-        checkoutUrl: 'https://checkout.seuproduto.com',
+        // NUNCA colocar URL de exemplo aqui: o Simulador usa este fluxo como base
+        // e um link falso vaza para o chat real (card + redirect). Só link real cadastrado.
+        checkoutUrl: '',
         buttonText: {
           pt: 'GARANTIR MINHA VAGA COM DESCONTO',
           en: 'SECURE MY SPOT NOW',

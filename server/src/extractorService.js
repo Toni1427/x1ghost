@@ -1,6 +1,29 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 /**
+ * Domínios placeholder/de exemplo que JAMAIS podem ser aprovados como checkout.
+ * Links assim já vazaram do mock para o chat real e redirecionaram o comprador
+ * para página de propaganda (domínio parquinhoado). Bloqueio no backend garante
+ * que mesmo se o frontend enviar lixo, o card "Oferta aprovada" não aparece.
+ */
+const BLOCKED_PAYMENT_HOSTS = new Set([
+  'seuproduto.com',
+  'www.seuproduto.com',
+  'seucheckout.com',
+  'www.seucheckout.com',
+  'seupagamento.com',
+  'www.seupagamento.com',
+  'example.com',
+  'www.example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'localhost',
+]);
+
+const BLOCKED_PAYMENT_HOST_SUFFIXES = ['.example', '.local', '.test', '.invalid', '.localhost'];
+
+/**
  * Validação rigorosa de link de pagamento no backend
  */
 export function validateBackendPaymentUrl(url) {
@@ -33,6 +56,15 @@ export function validateBackendPaymentUrl(url) {
         isValid: false,
         isHttps: false,
         error: 'O link de pagamento deve utilizar http:// ou https://',
+        cleanUrl: '',
+      };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (BLOCKED_PAYMENT_HOSTS.has(host) || BLOCKED_PAYMENT_HOST_SUFFIXES.some((sfx) => host.endsWith(sfx))) {
+      return {
+        isValid: false,
+        isHttps: false,
+        error: 'Domínio placeholder/de exemplo não é um checkout real. Cadastre o link de pagamento oficial do vendedor.',
         cleanUrl: '',
       };
     }

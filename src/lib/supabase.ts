@@ -130,16 +130,57 @@ export const supabase = {
         }
       }
       return {
-        async upload(path: string, file: File | Blob) {
-          return { data: { path }, error: null };
+        async upload() {
+          throw new Error(
+            `Supabase Storage não configurado para o bucket. Defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.`
+          );
         },
-        getPublicUrl(path: string) {
-          return { data: { publicUrl: path } };
+        getPublicUrl() {
+          throw new Error(
+            `Supabase Storage não configurado. Defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.`
+          );
         },
       };
     },
   },
 };
 
-export default supabase;
+/**
+ * Faz upload de um arquivo para um bucket do Supabase Storage e retorna a URL pública.
+ * Requer que VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY estejam configuradas.
+ * Lança erro claro se o Supabase não estiver configurado (nunca simula upload em dev).
+ */
+export async function uploadFile(params: {
+  bucket: string;
+  path: string;
+  file: File | Blob;
+  contentType?: string;
+}): Promise<string> {
+  if (!clientInstance) {
+    throw new Error(
+      'Supabase Storage não configurado. Defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nas variáveis de ambiente do frontend.'
+    );
+  }
+  const { bucket, path, file, contentType } = params;
+
+  const { error } = await clientInstance.storage.from(bucket).upload(path, file, {
+    contentType,
+    upsert: true,
+  });
+  if (error) throw error;
+
+  const { data } = clientInstance.storage.from(bucket).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+/**
+ * Remove um arquivo do Supabase Storage.
+ */
+export async function deleteFile(params: { bucket: string; path: string }): Promise<void> {
+  if (!clientInstance) {
+    throw new Error('Supabase Storage não configurado.');
+  }
+  const { error } = await clientInstance.storage.from(params.bucket).remove([params.path]);
+  if (error) throw error;
+}
 

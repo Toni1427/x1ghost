@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, Lock, CreditCard, QrCode, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { X, ShieldCheck, Lock, CreditCard, QrCode, ArrowRight } from 'lucide-react';
 import { SupportedLanguage, UtmParams } from '../../types';
 import { UI_TEXT } from '../../lib/i18n';
 import { buildCheckoutUrl } from '../../lib/checkout';
@@ -10,7 +10,8 @@ interface CheckoutModalProps {
   checkoutUrl: string;
   language: SupportedLanguage;
   utms: UtmParams;
-  onPaymentApproved: () => void;
+  orderId?: string;
+  provider?: string;
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -19,7 +20,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   checkoutUrl,
   language,
   utms,
-  onPaymentApproved,
+  orderId,
+  provider,
 }) => {
   const t = UI_TEXT[language] || UI_TEXT.pt;
 
@@ -30,7 +32,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   if (!isOpen) return null;
 
-  const finalUrl = buildCheckoutUrl(checkoutUrl, { name, email, phone }, utms, language);
+  const finalUrl = buildCheckoutUrl(checkoutUrl, { name, email, phone, orderId }, utms, language, provider);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +123,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1">
-                  <CreditCard className="w-3.5 h-3.5 text-blue-600" /> Cartão / Internacional
+                  <CreditCard className="w-3.5 h-3.5 text-blue-600" /> Cartão de crédito
                 </span>
               </div>
 
@@ -143,20 +145,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 Aguardando Confirmação do Pagamento...
               </h4>
               <p className="text-xs text-gray-500 max-w-xs mx-auto leading-relaxed">
-                A página de pagamento foi aberta. Assim que o pagamento for concluído, esta janela
-                atualizará automaticamente!
+                A página de pagamento foi aberta. Depois de pagar, volte ao chat e atualize o status.
+                O acesso só será liberado após a confirmação segura do servidor.
               </p>
 
-              <div className="pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={onPaymentApproved}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Simular Aprovação (Teste)</span>
-                </button>
-              </div>
             </div>
           )}
         </div>

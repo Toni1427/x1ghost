@@ -41,10 +41,14 @@ export interface PaymentCardProps {
     instructions?: string;
   } | null;
   proofUploaded?: boolean;
+  buyerEmail?: string;
+  onSaveEmail?: (email: string) => Promise<boolean>;
   onOpenProofModal?: () => void;
   onOpenCheckout?: () => void;
   onCheckStatus?: () => void;
   isCheckingStatus?: boolean;
+  checkoutReady?: boolean;
+  checkoutError?: string | null;
 }
 
 export const PaymentCard: React.FC<PaymentCardProps> = ({
@@ -60,10 +64,14 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
   deliveryStatus,
   deliveryPayload,
   proofUploaded,
+  buyerEmail,
+  onSaveEmail,
   onOpenProofModal,
   onOpenCheckout,
   onCheckStatus,
   isCheckingStatus,
+  checkoutReady = true,
+  checkoutError,
 }) => {
   const [activeTab, setActiveTab] = useState<'pix' | 'checkout'>(
     method === 'pix_manual' ? 'pix' : 'checkout'
@@ -71,8 +79,27 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showQrCode, setShowQrCode] = useState(false);
+  const [emailDraft, setEmailDraft] = useState<string>(buyerEmail || '');
+  const [emailSaveState, setEmailSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const isConfirmed = financialStatus === 'confirmed';
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  const handleSaveEmail = async () => {
+    if (!onSaveEmail) return;
+    const normalized = emailDraft.trim().toLowerCase();
+    if (!normalized) return; // vazio: não salva nem reclama
+    if (!EMAIL_RE.test(normalized)) {
+      setEmailSaveState('error');
+      return;
+    }
+    if (normalized === (buyerEmail || '').toLowerCase() && emailSaveState === 'saved') return;
+
+    setEmailSaveState('saving');
+    const ok = await onSaveEmail(normalized);
+    setEmailSaveState(ok ? 'saved' : 'error');
+  };
 
   const handleCopyKey = async () => {
     if (!pixData?.keyValue) return;
@@ -120,7 +147,7 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
       <div className="bg-[#111b21] px-4 py-2.5 flex items-center justify-between border-b border-[#2a3942]">
         <div className="flex items-center gap-1.5 text-xs text-[#00a884] font-semibold">
           <ShieldCheck className="w-4 h-4 text-[#00a884]" />
-          <span>Pedido {publicId}</span>
+          <span>{publicId ? `Pedido ${publicId}` : 'Preparando pedido...'}</span>
         </div>
         <div className="flex items-center gap-1">
           {isConfirmed ? (
@@ -290,6 +317,39 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                   </p>
                 </div>
 
+                {/* E-mail para receber o produto (garantia extra fora do chat) */}
+                {onSaveEmail && !isConfirmed && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#8696a0] mb-1">
+                      Seu e-mail <span className="text-[#00a884]">(para receber seu produto também por e-mail)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="email"
+                        value={emailDraft}
+                        onChange={(e) => { setEmailDraft(e.target.value); setEmailSaveState('idle'); }}
+                        onBlur={handleSaveEmail}
+                        placeholder="seunome@email.com"
+                        autoComplete="email"
+                        inputMode="email"
+                        disabled={emailSaveState === 'saving'}
+                        className="flex-1 bg-[#111b21] border border-[#2a3942] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#00a884] transition-colors"
+                      />
+                      {emailSaveState === 'saving' && (
+                        <RefreshCw className="w-3.5 h-3.5 text-[#8696a0] animate-spin flex-shrink-0" />
+                      )}
+                      {emailSaveState === 'saved' && (
+                        <Check className="w-3.5 h-3.5 text-[#00a884] flex-shrink-0" />
+                      )}
+                    </div>
+                    {emailSaveState === 'error' && (
+                      <p className="text-[10px] text-red-300 mt-1" role="alert">
+                        Não foi possível salvar o e-mail. Confira o endereço e tente de novo.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Actions: Send Receipt & Check Status */}
                 <div className="pt-1 flex items-center gap-2">
                   {pixData?.allowProofUpload && onOpenProofModal && (
@@ -327,9 +387,10 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                   onOpenCheckout ? (
                     <button
                       onClick={onOpenCheckout}
+                      disabled={!checkoutReady}
                       className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
                     >
-                      <span>Ir para Checkout Seguro</span>
+                      <span>{checkoutReady ? 'Ir para Checkout Seguro' : 'Preparando pedido...'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   ) : (
@@ -347,6 +408,9 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                   <div className="p-3 bg-[#111b21] border border-red-500/30 rounded-lg text-xs text-red-400">
                     Link de checkout externo não configurado pelo vendedor.
                   </div>
+                )}
+                {!checkoutReady && checkoutError && (
+                  <p className="text-[11px] text-red-300" role="alert">{checkoutError}</p>
                 )}
 
                 <p className="text-[10px] text-[#8696a0] flex items-center gap-1 justify-center">

@@ -1,4 +1,4 @@
-import { UtmParams } from '../types';
+import type { UtmParams } from '../types';
 
 export const getUtmParams = (): UtmParams => {
   if (typeof window === 'undefined') return {};

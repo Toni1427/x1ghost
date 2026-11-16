@@ -124,7 +124,7 @@ export default async function handler(req, res) {
     }
 
     const rawPrompt = (autonomous_prompt || '').trim();
-    const prodName = (autonomous_product_name || DEFAULT_AUTONOMOUS_PRODUCT_NAME).trim();
+    const requestedProductName = (autonomous_product_name || '').trim();
 
     // Cache anterior para controle de versão
     const previous = memoryCache.get(userId) || {};
@@ -142,8 +142,31 @@ export default async function handler(req, res) {
         missingInfo: previous.missing_info || [],
       };
     } else {
-      extraction = await extractStructuredProductInfo(rawPrompt, prodName, process.env.GOOGLE_API_KEY);
+      extraction = await extractStructuredProductInfo(
+        rawPrompt,
+        requestedProductName || previous.active_config?.product_name || DEFAULT_AUTONOMOUS_PRODUCT_NAME,
+        process.env.GOOGLE_API_KEY
+      );
     }
+
+    const structuredData = extraction.structuredData || null;
+    const extractedProductName =
+      typeof structuredData?.product_name === 'string' ? structuredData.product_name.trim() : '';
+    const prodName =
+      (extractedProductName && extractedProductName !== DEFAULT_AUTONOMOUS_PRODUCT_NAME
+        ? extractedProductName
+        : '') ||
+      requestedProductName ||
+      previous.active_config?.product_name ||
+      DEFAULT_AUTONOMOUS_PRODUCT_NAME;
+    const extractedPrice =
+      typeof structuredData?.pricing?.cash_price === 'string'
+        ? structuredData.pricing.cash_price.trim()
+        : '';
+    const prodPrice =
+      (autonomous_product_price || '').trim() ||
+      extractedPrice ||
+      (skip_extraction === true ? previous.autonomous_product_price || '' : '');
 
     // Se solicitado para ativar ou se for a primeira versão válida
     const shouldActivate =
@@ -159,25 +182,36 @@ export default async function handler(req, res) {
           product_name: prodName,
           raw_text: rawPrompt,
           checkout_link: urlCheck.cleanUrl,
-          structured_data: extraction.structuredData || null,
+          structured_data: structuredData,
           validation_status: extraction.validationStatus,
         }
       : previous.active_config || null;
+
+    const savedFlow =
+      flow && typeof flow === 'object' && !Array.isArray(flow)
+        ? {
+            ...flow,
+            autonomous_product_name: prodName,
+            autonomous_product_price: prodPrice,
+            agent_structured_data: structuredData || undefined,
+            agent_active_config: activeConfig || undefined,
+          }
+        : null;
 
     const newConfig = {
       userId,
       mode: cleanMode,
       autonomous_prompt: rawPrompt,
       autonomous_product_name: prodName,
-      autonomous_product_price: (autonomous_product_price || '').trim(),
+      autonomous_product_price: prodPrice,
       autonomous_checkout_link: urlCheck.cleanUrl,
       version: nextVersion,
-      structured_data: extraction.structuredData,
+      structured_data: structuredData,
       validation_status: extraction.validationStatus,
       conflicts: extraction.conflicts,
       missing_info: extraction.missingInfo,
       active_config: activeConfig,
-      flow: flow || null,
+      flow: savedFlow,
       updatedAt: new Date().toISOString(),
     };
 

@@ -15,12 +15,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBypassDev, isKeyMissing })
   const text = AUTH_PAGE_TEXT[lang] || AUTH_PAGE_TEXT.en;
 
   return (
-    <div className="min-h-[100dvh] min-h-[100svh] w-full bg-black text-white flex flex-col items-center justify-center p-4 relative overflow-hidden select-none">
+    <div className="h-[100dvh] min-h-[100svh] w-full bg-black text-white flex flex-col items-center justify-start p-4 relative overflow-x-hidden overflow-y-auto overscroll-contain select-none">
       {/* Subtle Background Neon Glow */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-[#00FF00]/10 rounded-full blur-[150px] pointer-events-none" />
 
       {/* Main Minimalist Container */}
-      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center">
+      <div className="relative z-10 my-auto w-full max-w-md py-4 flex flex-col items-center text-center">
         {/* Logo in Highlight */}
         <div className="mb-3 transition-transform hover:scale-105 duration-300">
           <img

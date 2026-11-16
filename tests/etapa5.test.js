@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 
 import {
   validatePixKey,
@@ -25,6 +26,8 @@ import {
 
 import paymentHandler from '../api/payment.js';
 import { registerPublishedAttendance } from '../api/public/chat.js';
+import { encryptWebhookSecret } from '../server/src/paymentWebhookSecurity.js';
+import { clearMemory, savePublication } from '../server/src/publicationStore.js';
 
 const paymentOrderHandler = (req, res) => {
   req.query = { ...req.query, action: 'order' };
@@ -359,6 +362,20 @@ test('8. Proteção do Arquivo Digital: Comprador Pendente NÃO Recebe o Link de
 
 test('9. Webhook Financeiro: Confirmação Automática, Idempotência e Bloqueio de Divergência de Valor', async () => {
   clearOrderStoreForTesting();
+  const previousSecret = process.env.PAYMENT_WEBHOOK_SECRET;
+  process.env.PAYMENT_WEBHOOK_SECRET = 'test-payment-webhook-secret';
+
+  const signedWebhook = (body) => {
+    const rawBody = JSON.stringify(body);
+    const signature = createHmac('sha256', process.env.PAYMENT_WEBHOOK_SECRET)
+      .update(rawBody)
+      .digest('hex');
+    return createMockReqRes({
+      method: 'POST',
+      body,
+      headers: { 'x-x1-signature': `sha256=${signature}` },
+    });
+  };
 
   const order = createOrder({
     sellerId: 'seller_wh',
@@ -370,45 +387,282 @@ test('9. Webhook Financeiro: Confirmação Automática, Idempotência e Bloqueio
   });
 
   // 1. Webhook com valor divergente (esperava 5000 centavos, recebeu 1000)
-  const reqDivergent = createMockReqRes({
-    method: 'POST',
-    body: {
+  const reqDivergent = signedWebhook({
       order_id: order.id,
       event: 'purchase_approved',
       amount: 1000, // Divergente
       transaction_id: 'tx_div_1',
-    },
   });
   await paymentWebhookHandler(reqDivergent.req, reqDivergent.res);
   assert.equal(reqDivergent.res._getStatus(), 400, 'Deve rejeitar divergência de valor com 400');
 
   // 2. Webhook válido
-  const reqValid = createMockReqRes({
-    method: 'POST',
-    body: {
+  const reqValid = signedWebhook({
       order_id: order.id,
       event: 'purchase_approved',
       amount: 5000,
       transaction_id: 'tx_valid_100',
-    },
   });
   await paymentWebhookHandler(reqValid.req, reqValid.res);
   assert.equal(reqValid.res._getStatus(), 200);
   assert.equal(reqValid.res._getData().financialStatus, 'confirmed');
 
   // 3. Replay do mesmo evento (idempotente)
-  const reqReplay = createMockReqRes({
-    method: 'POST',
-    body: {
+  const reqReplay = signedWebhook({
       order_id: order.id,
       event: 'purchase_approved',
       amount: 5000,
       transaction_id: 'tx_valid_100',
-    },
   });
   await paymentWebhookHandler(reqReplay.req, reqReplay.res);
   assert.equal(reqReplay.res._getStatus(), 200);
   assert.equal(reqReplay.res._getData().duplicate, true, 'Deve sinalizar evento duplicado sem reprocessar entrega');
+
+  if (previousSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
+  else process.env.PAYMENT_WEBHOOK_SECRET = previousSecret;
+});
+
+test('Webhook vinculado à publicação valida URL, assinatura, status e libera o produto', async () => {
+  clearOrderStoreForTesting();
+  clearMemory();
+  const envNames = [
+    'NODE_ENV',
+    'PAYMENT_WEBHOOK_ENCRYPTION_KEY',
+    'BLOB_READ_WRITE_TOKEN',
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_URL',
+    'VITE_SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_URL',
+  ];
+  const previousEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const secret = 'local-eduzz-webhook-secret';
+  const webhookId = 'local-hook-unique-123';
+  process.env.NODE_ENV = 'test';
+  process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY = 'local-test-encryption-key';
+  for (const name of envNames.slice(2)) delete process.env[name];
+
+  try {
+    await savePublication({
+      slug: 'slug-webhook-local',
+      seller_id: 'seller_webhook_local',
+      status: 'active',
+      payment_config: {
+        integratedProvider: {
+          enabled: true,
+          provider: 'eduzz',
+          webhookId,
+          webhookSecretEncrypted: encryptWebhookSecret(secret),
+        },
+      },
+    });
+
+    const order = createOrder({
+      sellerId: 'seller_webhook_local',
+      slug: 'slug-webhook-local',
+      buyerSessionId: 'buyer_webhook_local',
+      productName: 'Produto digital',
+      amountCents: 5000,
+      method: 'integrated',
+      deliveryConfig: {
+        type: 'digital_file',
+        digitalFile: {
+          fileName: 'produto.pdf',
+          fileUrl: 'https://files.example.test/produto.pdf',
+        },
+      },
+    });
+    const body = {
+      event: 'payment.updated',
+      status: 'approved',
+      order: {
+        id: 'provider-order-id',
+        external_reference: order.publicId,
+      },
+      amount: 5000,
+      currency: 'BRL',
+      transaction_id: 'local-tx-1',
+    };
+    const rawBody = JSON.stringify(body);
+    const signature = createHmac('sha256', secret).update(rawBody).digest('hex');
+
+    const wrongUrl = createMockReqRes({
+      method: 'POST',
+      body,
+      query: {
+        slug: order.slug,
+        provider: 'eduzz',
+        webhookId: 'another-publication-hook',
+      },
+      headers: { 'x-eduzz-signature': `sha256=${signature}` },
+    });
+    await paymentWebhookHandler(wrongUrl.req, wrongUrl.res);
+    assert.equal(wrongUrl.res._getStatus(), 404);
+    assert.equal(getOrderById(order.id).financialStatus, 'pending');
+
+    const validWebhook = createMockReqRes({
+      method: 'POST',
+      body,
+      query: { slug: order.slug, provider: 'eduzz', webhookId },
+      headers: { 'x-eduzz-signature': `sha256=${signature}` },
+    });
+    await paymentWebhookHandler(validWebhook.req, validWebhook.res);
+
+    assert.equal(validWebhook.res._getStatus(), 200);
+    assert.equal(validWebhook.res._getData().financialStatus, 'confirmed');
+    assert.equal(validWebhook.res._getData().deliveryStatus, 'delivered');
+    assert.equal(getOrderById(order.id).deliveryPayload.fileUrl, 'https://files.example.test/produto.pdf');
+  } finally {
+    clearMemory();
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test('Webhook Cakto usa callback, assinatura oficial e valor decimal em reais', async () => {
+  clearOrderStoreForTesting();
+  clearMemory();
+  const envNames = [
+    'NODE_ENV',
+    'PAYMENT_WEBHOOK_ENCRYPTION_KEY',
+    'BLOB_READ_WRITE_TOKEN',
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_URL',
+    'VITE_SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_URL',
+  ];
+  const previousEnv = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  const secret = 'local-cakto-webhook-secret';
+  const webhookId = 'local-cakto-hook-123';
+  process.env.NODE_ENV = 'test';
+  process.env.PAYMENT_WEBHOOK_ENCRYPTION_KEY = 'local-test-encryption-key';
+  for (const name of envNames.slice(2)) delete process.env[name];
+
+  try {
+    await savePublication({
+      slug: 'slug-webhook-cakto',
+      seller_id: 'seller_webhook_cakto',
+      status: 'active',
+      payment_config: {
+        integratedProvider: {
+          enabled: true,
+          provider: 'cakto',
+          webhookId,
+          webhookSecretEncrypted: encryptWebhookSecret(secret),
+        },
+      },
+    });
+
+    const order = createOrder({
+      sellerId: 'seller_webhook_cakto',
+      slug: 'slug-webhook-cakto',
+      buyerSessionId: 'buyer_webhook_cakto',
+      productName: 'Produto digital',
+      amountCents: 100000,
+      method: 'integrated',
+      deliveryConfig: {
+        type: 'digital_file',
+        digitalFile: {
+          fileName: 'produto.pdf',
+          fileUrl: 'https://files.example.test/produto.pdf',
+        },
+      },
+    });
+    const body = {
+      secret,
+      event: 'purchase_approved',
+      data: [
+        {
+          id: 'cakto-bump-1',
+          refId: 'REF-BUMP',
+          status: 'paid',
+          offer_type: 'orderbump',
+          callback: order.publicId,
+          amount: 5,
+          currency: 'BRL',
+        },
+        {
+          id: 'cakto-order-1',
+          refId: 'REF-1',
+          status: 'paid',
+          offer_type: 'main',
+          callback: order.publicId,
+          amount: 1000,
+          currency: 'BRL',
+        },
+      ],
+    };
+    const incompleteBody = {
+      ...body,
+      data: body.data.map((item) =>
+        item.offer_type === 'main' ? { ...item, amount: null } : item
+      ),
+    };
+    const incompleteWebhook = createMockReqRes({
+      method: 'POST',
+      body: incompleteBody,
+      query: { slug: order.slug, provider: 'cakto', webhookId },
+    });
+    await paymentWebhookHandler(incompleteWebhook.req, incompleteWebhook.res);
+    assert.equal(incompleteWebhook.res._getStatus(), 400);
+    assert.equal(getOrderById(order.id).financialStatus, 'pending');
+
+    const rawBody = JSON.stringify(body);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', secret)
+      .update(`${timestamp}.${rawBody}`)
+      .digest('hex');
+    const webhook = createMockReqRes({
+      method: 'POST',
+      body,
+      query: { slug: order.slug, provider: 'cakto', webhookId },
+      headers: {
+        'x-cakto-timestamp': timestamp,
+        'x-cakto-signature': `v1=${signature}`,
+      },
+    });
+
+    await paymentWebhookHandler(webhook.req, webhook.res);
+
+    assert.equal(webhook.res._getStatus(), 200);
+    assert.equal(webhook.res._getData().financialStatus, 'confirmed');
+    assert.equal(webhook.res._getData().deliveryStatus, 'delivered');
+    assert.equal(getOrderById(order.id).deliveryPayload.fileUrl, 'https://files.example.test/produto.pdf');
+  } finally {
+    clearMemory();
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test('Webhook simulation endpoint cannot confirm a real order', async () => {
+  clearOrderStoreForTesting();
+  const order = createOrder({
+    sellerId: 'seller_simulation',
+    slug: 'slug-simulation',
+    buyerSessionId: 'buyer_simulation',
+    productName: 'Produto',
+    amountCents: 5000,
+    method: 'integrated',
+  });
+  const request = createMockReqRes({
+    method: 'POST',
+    body: { orderId: order.id, event: 'approved' },
+    headers: { 'x-user-id': 'seller_simulation' },
+  });
+  request.req.query = { action: 'simulate' };
+
+  await paymentHandler(request.req, request.res);
+
+  assert.equal(request.res._getStatus(), 404);
+  assert.equal(getOrderById(order.id).financialStatus, 'pending');
 });
 
 test('10. Máquina de Estados: Pagamento Confirmado NUNCA Regride para Pendente por Evento Antigo', () => {

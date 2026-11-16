@@ -95,6 +95,12 @@ export function createOrder(params) {
       existing.updatedAt = new Date().toISOString();
       savePersistedOrders(allOrders);
     }
+    // E-mail pode chegar depois da criação (preenchido no cartão de pagamento).
+    if (params.buyerEmail && !existing.buyerEmail) {
+      existing.buyerEmail = params.buyerEmail;
+      existing.updatedAt = new Date().toISOString();
+      savePersistedOrders(allOrders);
+    }
     return existing;
   }
 
@@ -179,6 +185,9 @@ export function attachProofToOrder(params) {
 
   order.proofUrl = params.proofUrl;
   order.proofUploadedAt = new Date().toISOString();
+  if (params.buyerEmail && !order.buyerEmail) {
+    order.buyerEmail = params.buyerEmail;
+  }
   order.updatedAt = new Date().toISOString();
 
   if (order.financialStatus === 'created') {
@@ -200,7 +209,7 @@ export function attachProofToOrder(params) {
   return { success: true, order };
 }
 
-export function confirmOrderManual(params) {
+function confirmOrder(params, confirmation) {
   const allOrders = getPersistedOrders();
   const order = allOrders.find((o) => o.id === params.orderId || o.publicId === params.orderId);
 
@@ -225,8 +234,8 @@ export function confirmOrderManual(params) {
 
   order.financialStatus = 'confirmed';
   order.confirmedAt = new Date().toISOString();
-  order.confirmedBy = `manual_seller:${params.sellerId}`;
-  order.auditJustification = params.justification || 'Conferência bancária no extrato pelo vendedor';
+  order.confirmedBy = confirmation.confirmedBy;
+  order.auditJustification = params.justification || confirmation.defaultJustification;
   order.updatedAt = new Date().toISOString();
 
   const deliveryResult = buildDeliveryPayload(order);
@@ -239,8 +248,8 @@ export function confirmOrderManual(params) {
     id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     orderId: order.id,
     sellerId: params.sellerId,
-    action: 'manual_confirmed',
-    actor: `seller:${params.sellerId}`,
+    action: confirmation.auditAction,
+    actor: confirmation.actor,
     details: {
       confirmedBy: order.confirmedBy,
       justification: order.auditJustification,
@@ -262,6 +271,60 @@ export function confirmOrderManual(params) {
   });
 
   return { success: true, order };
+}
+
+export function confirmOrderManual(params) {
+  return confirmOrder(params, {
+    confirmedBy: `manual_seller:${params.sellerId}`,
+    defaultJustification: 'Conferência bancária no extrato pelo vendedor',
+    auditAction: 'manual_confirmed',
+    actor: `seller:${params.sellerId}`,
+  });
+}
+
+/**
+ * Registra o e-mail do comprador no pedido (fonte: cartão de pagamento,
+ * comprovante ou gateway). Acesso: a própria sessão do comprador ou o
+ * sistema (webhook do gateway capturando o e-mail do pagador).
+ */
+export function updateOrderEmail(params) {
+  const allOrders = getPersistedOrders();
+  const order = allOrders.find((o) => o.id === params.orderId || o.publicId === params.orderId);
+
+  if (!order) {
+    return { success: false, error: 'Pedido não encontrado.' };
+  }
+
+  if (params.buyerSessionId && order.buyerSessionId !== params.buyerSessionId) {
+    return { success: false, error: 'Acesso não autorizado ao pedido.' };
+  }
+
+  order.buyerEmail = params.email;
+  order.updatedAt = new Date().toISOString();
+
+  savePersistedOrders(allOrders);
+
+  appendAuditLog({
+    id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    orderId: order.id,
+    sellerId: order.sellerId,
+    action: 'buyer_email_registered',
+    actor: params.actor || `buyer:${order.buyerSessionId}`,
+    details: { email: params.email },
+    timestamp: new Date().toISOString(),
+  });
+
+  return { success: true, order };
+}
+
+export function confirmOrderWebhook(params) {
+  const provider = params.provider || 'generic';
+  return confirmOrder(params, {
+    confirmedBy: `webhook:${provider}`,
+    defaultJustification: `Pagamento confirmado por webhook (${provider}).`,
+    auditAction: 'webhook_confirmed',
+    actor: `webhook:${provider}`,
+  });
 }
 
 function buildDeliveryPayload(order) {
@@ -512,12 +575,38 @@ export async function attachProofToOrderAsync(params) {
   return result;
 }
 
+export async function updateOrderEmailAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = updateOrderEmail({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
 export async function confirmOrderManualAsync(params) {
   const order = await getOrderByIdAsync(params.orderId);
   if (!order) return { success: false, error: 'Pedido não encontrado.' };
 
   const before = auditIdSet(order.id);
   const result = confirmOrderManual({ ...params, orderId: order.id });
+  if (result.success) {
+    await persistOrder(result.order);
+    await persistNewAuditLogs(order.id, before);
+  }
+  return result;
+}
+
+export async function confirmOrderWebhookAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+
+  const before = auditIdSet(order.id);
+  const result = confirmOrderWebhook({ ...params, orderId: order.id });
   if (result.success) {
     await persistOrder(result.order);
     await persistNewAuditLogs(order.id, before);

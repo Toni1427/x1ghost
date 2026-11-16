@@ -89,6 +89,7 @@ export const PublicChatPage: React.FC<PublicChatPageProps> = ({ slug }) => {
         public_slug: data.slug,
         published_status: 'active',
         autonomous_product_name: data.product_name,
+        autonomous_product_price: data.price_formatted || '',
         autonomous_checkout_link: data.checkout_link,
         attendant: {
           name: data.attendant.name,

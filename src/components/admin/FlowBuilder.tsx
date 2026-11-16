@@ -5,6 +5,7 @@ import {
   NodeType,
   SupportedLanguage,
   StructuredProductData,
+  AgentMediaAsset,
   AgentActiveConfig,
   PixKeyType,
   DeliveryType,
@@ -71,6 +72,9 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { CheckoutSettings } from './CheckoutSettings';
+import { buildGuidedAgentPrompt } from '../../lib/guidedAgentPrompt';
+import { normalizeTextLines, splitTextLines } from '../../lib/lineList';
 
 interface FlowBuilderProps {
   flow: FlowConfig;
@@ -78,7 +82,12 @@ interface FlowBuilderProps {
   activeLanguage: SupportedLanguage;
   onLanguageChange: (lang: SupportedLanguage) => void;
   userId?: string;
+  view?: 'agent' | 'checkout';
 }
+
+const linesToList = splitTextLines;
+
+const listToLines = (value?: string[]) => (value || []).join('\n');
 
 export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   flow,
@@ -86,24 +95,37 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   activeLanguage,
   onLanguageChange,
   userId,
+  view = 'agent',
 }) => {
   // Executa migração idempotente de dados legados no carregamento inicial
   const initialMigration = useRef(migrateLegacyAgentData(flow)).current;
 
-  const [autonomousPrompt, setAutonomousPrompt] = useState(
-    flow.autonomous_prompt || initialMigration.updatedPrompt || ''
+  const [additionalInstructions, setAdditionalInstructions] = useState(
+    flow.agent_additional_instructions ??
+      (flow.autonomous_prompt || initialMigration.updatedPrompt || '')
   );
-
-  // Nome do Produto e Preço removidos — cliente informa tudo na caixa Persona (Imagem 1)
 
   const [checkoutLink, setCheckoutLink] = useState(
     flow.autonomous_checkout_link || initialMigration.updatedCheckoutLink || ''
   );
 
   // Estados de estruturação e ativação da IA (Etapa 2)
-  const [structuredData, setStructuredData] = useState<StructuredProductData | null>(
-    flow.agent_structured_data || null
+  const [structuredData, setStructuredData] = useState<StructuredProductData>(
+    flow.agent_structured_data || {
+      product_name: flow.autonomous_product_name === 'Meu Produto' ? '' : flow.autonomous_product_name || '',
+    }
   );
+  const updateStructuredData = (updates: Partial<StructuredProductData>) => {
+    setStructuredData((current) => ({ ...current, ...updates }));
+  };
+  const updatePricing = (
+    updates: Partial<NonNullable<StructuredProductData['pricing']>>
+  ) => {
+    setStructuredData((current) => ({
+      ...current,
+      pricing: { ...current.pricing, ...updates },
+    }));
+  };
   const [activeConfig, setActiveConfig] = useState<AgentActiveConfig | null>(
     flow.agent_active_config || null
   );
@@ -185,7 +207,49 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
   // Estados de Pagamentos e Pix Manual (Etapa 5) — 3 modos de checkout
   type CheckoutMode = 'pix_manual' | 'external_link' | 'integrated';
-  const [checkoutMode, setCheckoutMode] = useState<CheckoutMode>(flow.payment_config?.defaultMethod as CheckoutMode || 'pix_manual');
+  type WebhookProvider =
+    | 'generic'
+    | 'kiwify'
+    | 'kirvano'
+    | 'mercadopago'
+    | 'stripe'
+    | 'hotmart'
+    | 'eduzz'
+    | 'monetizze'
+    | 'braip'
+    | 'ticto'
+    | 'herospark'
+    | 'cakto';
+  const primaryWebhookProviders: WebhookProvider[] = [
+    'hotmart',
+    'kiwify',
+    'eduzz',
+    'monetizze',
+    'braip',
+    'cakto',
+    'kirvano',
+    'generic',
+  ];
+  const legacyWebhookProviderLabels: Partial<Record<WebhookProvider, string>> = {
+    mercadopago: 'Mercado Pago (configuração existente)',
+    stripe: 'Stripe (configuração existente)',
+    herospark: 'HeroSpark (formato genérico)',
+    ticto: 'Ticto (formato genérico)',
+  };
+  type WebhookSetupState = {
+    enabled: boolean;
+    provider: WebhookProvider;
+    configured: boolean;
+    mercadoPagoAccessTokenConfigured?: boolean;
+    webhookUrl: string;
+    providerTestReference: string | null;
+    serverTestPassedAt: string | null;
+    providerTestPassedAt: string | null;
+    deliveryAutomaticActive: boolean;
+  };
+  const [checkoutMode, setCheckoutMode] = useState<CheckoutMode>(
+    (flow.payment_config?.defaultMethod as CheckoutMode) || 'integrated'
+  );
   const [enablePix, setEnablePix] = useState<boolean>(flow.payment_config?.pixManual?.enabled ?? true);
   const [pixKeyType, setPixKeyType] = useState<PixKeyType>(flow.payment_config?.pixManual?.keyType || 'email');
   const [pixKeyValue, setPixKeyValue] = useState<string>(flow.payment_config?.pixManual?.keyValue || '');
@@ -193,9 +257,17 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [pixBankName, setPixBankName] = useState<string>(flow.payment_config?.pixManual?.bankName || '');
   const [allowProofUpload, setAllowProofUpload] = useState<boolean>(flow.payment_config?.pixManual?.allowProofUpload ?? true);
 
-  // Webhook + auto PDF delivery (API integração genérica)
-  const [webhookUrl, setWebhookUrl] = useState<string>(flow.payment_config?.integratedProvider?.webhookUrl || '');
-  const [autoPdfDelivery, setAutoPdfDelivery] = useState<boolean>(flow.payment_config?.integratedProvider?.autoPdfDelivery ?? false);
+  // Webhook + auto PDF delivery (principal)
+  const [webhookProvider, setWebhookProvider] = useState<WebhookProvider>(
+    (flow.payment_config?.integratedProvider?.provider as WebhookProvider) || 'generic'
+  );
+  const [webhookSecret, setWebhookSecret] = useState<string>('');
+  const [mercadoPagoAccessToken, setMercadoPagoAccessToken] = useState<string>('');
+  const [webhookSetup, setWebhookSetup] = useState<WebhookSetupState | null>(null);
+  const [webhookTestMessage, setWebhookTestMessage] = useState<string | null>(null);
+  const [webhookTestError, setWebhookTestError] = useState<string | null>(null);
+  const [isTestingWebhookServer, setIsTestingWebhookServer] = useState(false);
+  const [isWaitingForProviderTest, setIsWaitingForProviderTest] = useState(false);
 
   // Estados de Entrega pós-pagamento
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(flow.payment_config?.delivery?.type || 'digital_file');
@@ -205,22 +277,125 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [deliveryInstructions, setDeliveryInstructions] = useState<string>(flow.payment_config?.delivery?.instructionsText || '');
 
   // Verificações em tempo real
-  const nameCheck = checkProductNameConsistency('', autonomousPrompt);
+  const nameCheck = checkProductNameConsistency(
+    structuredData.product_name || '',
+    buildGuidedAgentPrompt(structuredData, additionalInstructions)
+  );
   const paymentUrlCheck = validatePaymentLink(checkoutLink);
   const pixKeyCheck = enablePix && pixKeyValue ? validatePixKey(pixKeyType, pixKeyValue) : { isValid: true, disclaimer: PIX_DISCLAIMER };
+  const isWebhookSetupCurrent = webhookSetup?.provider === webhookProvider;
+  const isWebhookSetupUnmodified =
+    isWebhookSetupCurrent && !webhookSecret.trim() && !mercadoPagoAccessToken.trim();
+  const isWebhookConfigured = Boolean(
+    isWebhookSetupUnmodified && webhookSetup?.configured
+  );
+  const currentWebhookUrl =
+    isWebhookSetupCurrent && webhookSetup?.webhookUrl
+      ? webhookSetup.webhookUrl
+      : `${window.location.origin}/api/payment/webhook?slug=${encodeURIComponent(publicSlug)}&provider=${webhookProvider}`;
+
+  const refreshWebhookSetup = async () => {
+    if (!userId || !publicSlug) return;
+    const response = await fetch(
+      `/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`,
+      { headers: { Accept: 'application/json', 'x-user-id': userId } }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) {
+      setWebhookSetup(null);
+      return;
+    }
+    setWebhookSetup(data.webhook);
+  };
 
   useEffect(() => {
-    if (flow.autonomous_prompt) setAutonomousPrompt(flow.autonomous_prompt);
+    if (!userId || !publicSlug) {
+      setWebhookSetup(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`, {
+      headers: { Accept: 'application/json', 'x-user-id': userId },
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!cancelled) setWebhookSetup(response.ok && data.success ? data.webhook : null);
+      })
+      .catch(() => {
+        if (!cancelled) setWebhookSetup(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, publicSlug]);
+
+  useEffect(() => {
+    const paymentConfig = flow.payment_config;
+    if (!paymentConfig) return;
+    if (paymentConfig.defaultMethod) setCheckoutMode(paymentConfig.defaultMethod as CheckoutMode);
+    if (paymentConfig.integratedProvider?.provider) {
+      setWebhookProvider(paymentConfig.integratedProvider.provider as WebhookProvider);
+    }
+  }, [
+    flow.payment_config?.defaultMethod,
+    flow.payment_config?.integratedProvider?.provider,
+  ]);
+
+  useEffect(() => {
+    if (!isWaitingForProviderTest || !userId || !publicSlug) return;
+    let attempts = 0;
+    const interval = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        const response = await fetch(
+          `/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`,
+          { headers: { Accept: 'application/json', 'x-user-id': userId } }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data.success) {
+          setWebhookSetup(data.webhook);
+          if (data.webhook?.providerTestPassedAt) {
+            setIsWaitingForProviderTest(false);
+            setWebhookTestMessage('Evento real validado. Entrega automática ativada.');
+            setWebhookTestError(null);
+          }
+        }
+      } catch {
+        // A próxima tentativa de consulta continua ativa.
+      }
+
+      if (attempts >= 100) {
+        setIsWaitingForProviderTest(false);
+        setWebhookTestError('Tempo de espera encerrado. Confira o evento e tente novamente.');
+      }
+    }, 3000);
+    return () => window.clearInterval(interval);
+  }, [isWaitingForProviderTest, userId, publicSlug]);
+
+  useEffect(() => {
+    if (flow.agent_additional_instructions !== undefined) {
+      setAdditionalInstructions(flow.agent_additional_instructions);
+    } else if (flow.autonomous_prompt && !flow.agent_structured_data) {
+      setAdditionalInstructions(flow.autonomous_prompt);
+    }
     if (flow.autonomous_checkout_link !== undefined) setCheckoutLink(flow.autonomous_checkout_link);
-    if (flow.agent_structured_data) setStructuredData(flow.agent_structured_data);
+    if (flow.agent_structured_data) {
+      setStructuredData(flow.agent_structured_data);
+    } else if (flow.autonomous_product_name && flow.autonomous_product_name !== 'Meu Produto') {
+      setStructuredData((current) => ({ ...current, product_name: flow.autonomous_product_name }));
+    }
     if (flow.agent_active_config) setActiveConfig(flow.agent_active_config);
     if (flow.agent_version) setAgentVersion(flow.agent_version);
+    if (flow.agent_media_library) setMediaLibrary(flow.agent_media_library);
   }, [
+    flow.agent_additional_instructions,
     flow.autonomous_prompt,
+    flow.autonomous_product_name,
     flow.autonomous_checkout_link,
     flow.agent_structured_data,
     flow.agent_active_config,
     flow.agent_version,
+    flow.agent_media_library,
   ]);
 
   /**
@@ -245,10 +420,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     },
     integratedProvider: {
       enabled: checkoutMode === 'integrated',
-      provider: 'generic',
-      status: checkoutMode === 'integrated' && webhookUrl.trim() ? 'sandbox' : 'not_configured',
-      webhookUrl: webhookUrl.trim(),
-      autoPdfDelivery: autoPdfDelivery,
+      provider: webhookProvider,
+      status: 'not_configured',
+      webhookSecret: webhookSecret.trim() || undefined,
+      mercadoPagoAccessToken:
+        webhookProvider === 'mercadopago' ? mercadoPagoAccessToken.trim() || undefined : undefined,
+      autoPdfDelivery: checkoutMode === 'integrated',
     },
     delivery: {
       type: deliveryType,
@@ -269,7 +446,59 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     },
   });
 
-  /** Preço efetivo: preço extraído pelo servidor (Nome do Produto e Preço removidos — cliente informa na Persona). */
+  const handleTestWebhookServer = async () => {
+    if (!userId) {
+      setWebhookTestError('Entre na sua conta antes de testar a configuração do webhook.');
+      return;
+    }
+    setIsTestingWebhookServer(true);
+    setWebhookTestMessage(null);
+    setWebhookTestError(null);
+    try {
+      const response = await fetch('/api/payment/integration-server-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-id': userId },
+        body: JSON.stringify({ slug: publicSlug }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Não foi possível testar o servidor.');
+      }
+      setWebhookSetup(data.webhook);
+      setWebhookTestMessage('Servidor respondeu. Esse teste não ativa o selo.');
+    } catch (error) {
+      setWebhookTestError(error instanceof Error ? error.message : 'Falha no teste interno.');
+    } finally {
+      setIsTestingWebhookServer(false);
+    }
+  };
+
+  const handleStartProviderWebhookTest = async () => {
+    if (!userId) {
+      setWebhookTestError('Entre na sua conta antes de iniciar o teste real do webhook.');
+      return;
+    }
+    setWebhookTestMessage(null);
+    setWebhookTestError(null);
+    try {
+      const response = await fetch('/api/payment/integration-provider-test-start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-id': userId },
+        body: JSON.stringify({ slug: publicSlug }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Não foi possível iniciar o teste real.');
+      }
+      setWebhookSetup(data.webhook);
+      setIsWaitingForProviderTest(true);
+      setWebhookTestMessage('Aguardando o evento aprovado de teste do checkout...');
+    } catch (error) {
+      setWebhookTestError(error instanceof Error ? error.message : 'Falha ao iniciar o teste real.');
+    }
+  };
+
+  /** Preço cadastrado na ficha do produto. */
   const resolveEffectivePrice = () =>
     structuredData?.pricing?.cash_price?.trim() || '';
 
@@ -278,18 +507,46 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
    * Evita publicar uma versão atrasada por causa de batching do React.
    */
   const composeFlowForPublish = (): FlowConfig => {
+    const productData = {
+      ...structuredData,
+      benefits: normalizeTextLines(structuredData.benefits),
+      differentials: normalizeTextLines(structuredData.differentials),
+      payment_conditions: normalizeTextLines(structuredData.payment_conditions),
+      commercial_restrictions: normalizeTextLines(structuredData.commercial_restrictions),
+    };
+    const compiledPrompt = buildGuidedAgentPrompt(productData, additionalInstructions);
     return {
       ...flow,
       mode: 'autonomous',
       public_slug: publicSlug,
-      autonomous_prompt: autonomousPrompt.trim(),
+      autonomous_prompt: compiledPrompt,
       autonomous_product_name: '',
       autonomous_product_price: '',
       autonomous_checkout_link: checkoutLink.trim(),
-      agent_structured_data: structuredData || undefined,
+      agent_additional_instructions: additionalInstructions.trim(),
+      agent_structured_data: productData,
       agent_active_config: activeConfig || undefined,
       agent_version: agentVersion,
       payment_config: buildCurrentPaymentConfig(),
+    };
+  };
+
+  const flowForAgentStorage = (flowToSave: FlowConfig): FlowConfig => {
+    const integratedProvider = flowToSave.payment_config?.integratedProvider;
+    if (!integratedProvider) return flowToSave;
+    const {
+      webhookSecret: _webhookSecret,
+      webhookSecretEncrypted: _webhookSecretEncrypted,
+      mercadoPagoAccessToken: _mercadoPagoAccessToken,
+      mercadoPagoAccessTokenEncrypted: _mercadoPagoAccessTokenEncrypted,
+      ...safeIntegratedProvider
+    } = integratedProvider;
+    return {
+      ...flowToSave,
+      payment_config: {
+        ...flowToSave.payment_config!,
+        integratedProvider: safeIntegratedProvider,
+      },
     };
   };
 
@@ -312,7 +569,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         autonomous_product_name: '',
         autonomous_product_price: '',
         autonomous_checkout_link: flowToSave.autonomous_checkout_link || '',
-        flow: flowToSave,
+        flow: flowForAgentStorage(flowToSave),
         skip_extraction: true,
         structured_data: flowToSave.agent_structured_data || undefined,
       }),
@@ -372,9 +629,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       return;
     }
 
-    if (activateNow && autonomousPrompt.trim().length < 20) {
+    if (
+      activateNow &&
+      (!structuredData.product_name?.trim() || !structuredData.benefits?.some((benefit) => benefit.trim()))
+    ) {
       setCheckoutError(
-        'Descreva o produto no briefing (mínimo de 20 caracteres) antes de ativar o atendimento.'
+        'Preencha o nome do produto e pelo menos um benefício confirmado antes de ativar o atendimento.'
       );
       return;
     }
@@ -405,10 +665,10 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
           autonomous_product_name: flowToSave.autonomous_product_name,
           autonomous_product_price: flowToSave.autonomous_product_price,
           autonomous_checkout_link: flowToSave.autonomous_checkout_link,
-          flow: flowToSave,
+          flow: flowForAgentStorage(flowToSave),
           activate: activateNow,
-          // Rascunho não precisa pagar o custo/latência da extração estruturada.
-          skip_extraction: !activateNow,
+          // A ficha foi preenchida e revisada pelo lojista; não a substitua por extração automática.
+          skip_extraction: true,
           structured_data: flowToSave.agent_structured_data || undefined,
         }),
       });
@@ -428,6 +688,14 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       const updatedFlow: FlowConfig = {
         ...flowToSave,
+        autonomous_product_name:
+          savedConfig.autonomous_product_name ||
+          savedConfig.active_config?.product_name ||
+          flowToSave.autonomous_product_name,
+        autonomous_product_price:
+          savedConfig.autonomous_product_price ||
+          savedConfig.structured_data?.pricing?.cash_price ||
+          flowToSave.autonomous_product_price,
         agent_structured_data:
           savedConfig.structured_data || flowToSave.agent_structured_data || undefined,
         agent_active_config: activateNow
@@ -435,8 +703,11 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
             flowToSave.agent_active_config || {
               version: savedConfig.version || (agentVersion || 1) + 1,
               activated_at: new Date().toISOString(),
-              product_name: '',
-              raw_text: autonomousPrompt.trim(),
+              product_name:
+                savedConfig.autonomous_product_name ||
+                savedConfig.structured_data?.product_name ||
+                '',
+              raw_text: flowToSave.autonomous_prompt,
               checkout_link: checkoutLink.trim(),
               structured_data: savedConfig.structured_data || structuredData || undefined,
               validation_status: savedConfig.validation_status || validationStatus,
@@ -446,10 +717,13 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         published_status: activateNow ? 'active' : publishedStatus,
       };
 
-      onUpdateFlow(updatedFlow);
+      onUpdateFlow(flowForAgentStorage(updatedFlow));
 
       if (activateNow) {
         const published = await publishAttendance(updatedFlow, 'active');
+        await refreshWebhookSetup();
+        setWebhookSecret('');
+        setMercadoPagoAccessToken('');
         setPublishedStatus('active');
         if (published.warnings?.length) {
           console.warn('[FlowBuilder] Avisos de publicação:', published.warnings);
@@ -469,6 +743,44 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     } finally {
       setIsSavingAutonomous(false);
       setIsActivating(false);
+    }
+  };
+
+  const handleSaveCheckout = async () => {
+    setCheckoutError(null);
+    setPublishError(null);
+    setDraftError(null);
+
+    if (!paymentUrlCheck.isValid) {
+      setCheckoutError(paymentUrlCheck.error || 'Link de pagamento inválido.');
+      return;
+    }
+
+    if (!userId) {
+      setPublishError('Faça login para salvar e publicar as configurações de checkout.');
+      return;
+    }
+
+    setIsSavingAutonomous(true);
+    try {
+      const flowToSave = composeFlowForPublish();
+      const flowToPublish = { ...flowToSave, published_status: 'active' as const };
+
+      await saveToBackend(flowToPublish);
+      await publishAttendance(flowToPublish, 'active');
+      await refreshWebhookSetup();
+      setWebhookSecret('');
+      setMercadoPagoAccessToken('');
+      setPublishedStatus('active');
+      onUpdateFlow(flowForAgentStorage(flowToPublish));
+      setActivationSuccess(true);
+      setTimeout(() => setActivationSuccess(false), 3000);
+    } catch (error) {
+      setPublishError(
+        error instanceof Error ? error.message : 'Não foi possível salvar o checkout.'
+      );
+    } finally {
+      setIsSavingAutonomous(false);
     }
   };
 
@@ -507,8 +819,14 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
 
-  // Media Library for IA deliverables
-  const [mediaLibrary, setMediaLibrary] = useState<Array<{ url: string; name: string; type: string; size: number }>>([]);
+  const mediaImageInputRef = useRef<HTMLInputElement>(null);
+  const mediaPdfInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingMediaImage, setIsUploadingMediaImage] = useState(false);
+  const [isUploadingMediaPdf, setIsUploadingMediaPdf] = useState(false);
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
+  const [mediaLibrary, setMediaLibrary] = useState(
+    flow.agent_media_library || []
+  );
 
   const langNames = { pt: 'Português', en: 'Inglês', es: 'Espanhol' };
 
@@ -669,57 +987,93 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     }
   };
 
-  // Upload de arquivo para o Acervo de Mídias da IA (entregáveis ao comprador)
-  const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Upload separate image/PDF assets for the seller's media library.
+  const handleMediaUpload = async (file: File, kind: 'image' | 'pdf') => {
+    setMediaUploadError(null);
 
-    const isImage = file.type.startsWith('image/');
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    const isAudio = file.type.startsWith('audio/');
-    if (!isImage && !isPdf && !isAudio) {
-      setUploadError('Apenas arquivos de imagem, PDF ou áudio são permitidos.');
+    const isImage = file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+    if ((kind === 'image' && !isImage) || (kind === 'pdf' && !isPdf)) {
+      setMediaUploadError(kind === 'image'
+        ? 'Selecione uma imagem PNG, JPG, WEBP ou GIF.'
+        : 'Selecione um arquivo PDF.');
       return;
     }
 
-    setIsUploadingPdf(true);
-    setUploadError(null);
+    if (file.size > 15 * 1024 * 1024) {
+      setMediaUploadError('Cada arquivo deve ter no máximo 15 MB.');
+      return;
+    }
+
+    if (kind === 'image') setIsUploadingMediaImage(true);
+    else setIsUploadingMediaPdf(true);
 
     try {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onloadend = async () => {
-        const base64 = (reader.result as string).split(',')[1];
-        const response = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filename: file.name,
-            base64,
-            contentType: file.type,
-            size: file.size,
-          }),
-        });
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result !== 'string') {
+            reject(new Error('Não foi possível ler o arquivo selecionado.'));
+            return;
+          }
+          resolve(reader.result.split(',')[1] || '');
+        };
+        reader.onerror = () => reject(new Error('Falha ao ler o arquivo selecionado.'));
+        reader.readAsDataURL(file);
+      });
 
-        const data = await response.json();
-        if (!response.ok || !data.success || !data.url) {
-          throw new Error(data.error || 'Falha ao fazer upload do arquivo.');
-        }
+      const contentType = kind === 'pdf' ? 'application/pdf' : file.type || 'image/jpeg';
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          base64,
+          contentType,
+          size: file.size,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success || !data.url) {
+        throw new Error(data.error || 'Falha ao enviar o arquivo.');
+      }
 
-        setMediaLibrary((prev) => [
-          ...prev,
-          { url: data.url, name: file.name, type: file.type, size: file.size },
-        ]);
-        setIsUploadingPdf(false);
+      const asset = {
+        url: data.url as string,
+        name: data.filename || file.name,
+        type: contentType,
+        size: file.size,
       };
-    } catch (err: any) {
-      setIsUploadingPdf(false);
-      setUploadError(err.message || 'Erro ao fazer upload do arquivo.');
+      const nextLibrary = [...mediaLibrary, asset];
+      setMediaLibrary(nextLibrary);
+      onUpdateFlow({ ...flow, agent_media_library: nextLibrary });
+    } catch (error) {
+      setMediaUploadError(
+        error instanceof Error ? error.message : 'Erro ao enviar o arquivo.'
+      );
+    } finally {
+      setIsUploadingMediaImage(false);
+      setIsUploadingMediaPdf(false);
     }
   };
 
   const removeMedia = (index: number) => {
-    setMediaLibrary((prev) => prev.filter((_, i) => i !== index));
+    const nextLibrary = mediaLibrary.filter((_, itemIndex) => itemIndex !== index);
+    setMediaLibrary(nextLibrary);
+    onUpdateFlow({ ...flow, agent_media_library: nextLibrary });
+  };
+
+  const updateMediaDetails = (
+    index: number,
+    field: 'description' | 'sendWhen',
+    value: string
+  ) => {
+    const nextLibrary = mediaLibrary.map((asset: AgentMediaAsset, itemIndex: number) =>
+      itemIndex === index ? { ...asset, [field]: value } : asset
+    );
+    setMediaLibrary(nextLibrary);
+    onUpdateFlow({ ...flow, agent_media_library: nextLibrary });
   };
 
   const handleSaveDraft = async () => {
@@ -730,7 +1084,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     try {
       const flowToSave = composeFlowForPublish();
       await saveToBackend(flowToSave);
-      onUpdateFlow(flowToSave);
+      onUpdateFlow(flowForAgentStorage(flowToSave));
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err: any) {
@@ -752,9 +1106,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       await saveToBackend({ ...flowToSave, published_status: nextStatus });
       await publishAttendance(flowToSave, nextStatus);
+      await refreshWebhookSetup();
+      setWebhookSecret('');
+      setMercadoPagoAccessToken('');
 
       setPublishedStatus(nextStatus);
-      onUpdateFlow({ ...flowToSave, published_status: nextStatus });
+      onUpdateFlow(flowForAgentStorage({ ...flowToSave, published_status: nextStatus }));
     } catch (err: any) {
       setPublishError(err.message || 'Não foi possível alterar o status do atendimento.');
     } finally {
@@ -1038,103 +1395,388 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       {/* Modo Autônomo 100% - Sem seletor de modo */}
       <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 md:p-8 bg-black">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div>
+          {view === 'checkout' && (
+            <div className="max-w-5xl mx-auto mb-6">
+              <h2 className="text-2xl font-black text-white">
+                Checkout, Pagamentos, Pixels e Rastreamento
+              </h2>
+              <p className="mt-1 text-sm text-gray-400">
+                Configure os meios de pagamento, a entrega após confirmação e os pixels de anúncios.
+              </p>
+            </div>
+          )}
+        </div>
+        <div className={`mx-auto grid w-full grid-cols-1 gap-6 ${view === 'agent' ? 'max-w-4xl' : 'max-w-5xl'}`}>
 
           {/* Coluna Esquerda: Informações do produto + Acervo de Mídias */}
+          {view === 'agent' && (
           <div className="space-y-6 lg:col-span-1">
 
-            {/* Field 1: Informações do produto e orientações de atendimento */}
-            <div className="bg-[#0d0d0d] border border-[#1f1f1f] hover:border-[#2a2a2a] transition-colors rounded-2xl p-5 space-y-3.5">
+            <div className="rounded-2xl border border-[#1f1f1f] bg-[#0d0d0d] p-5 space-y-5">
               <div>
-                <label className="text-sm font-bold text-white flex items-center gap-2">
-                  <span>1. Informações do produto e orientações de atendimento</span>
-                  <span className="text-red-400">*</span>
-                </label>
-                <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                  Conte o que você vende, para quem é indicado, os benefícios, o preço, as condições de pagamento, a entrega, as garantias e as orientações que a IA deve seguir.
+                <h3 className="text-sm font-bold text-white">Ficha do produto</h3>
+                <p className="mt-1 text-xs leading-relaxed text-gray-400">
+                  Preencha o que souber. A IA só poderá usar estas informações; campos vazios não serão completados por suposição.
                 </p>
               </div>
 
-              <textarea
-                value={autonomousPrompt}
-                onChange={(e) => setAutonomousPrompt(e.target.value)}
-                rows={11}
-                placeholder={`Descreva seu produto ou serviço e como deseja atender seus compradores.
-
-Você pode informar:
-• O que está sendo vendido.
-• Para quem é indicado.
-• Benefícios e diferenciais.
-• Preço, parcelamento e condições.
-• Como funciona a entrega.
-• Garantias e política de cancelamento.
-• Dúvidas frequentes.
-• Tom de voz e orientações de atendimento.
-
-Escreva com suas palavras. A IA usará essas informações como base para conversar com seus compradores.`}
-                className="w-full px-4 py-3.5 bg-black border border-[#262626] focus:border-[#00FF00] rounded-xl text-sm text-gray-200 focus:outline-none transition-all leading-relaxed font-sans custom-scrollbar placeholder:text-gray-600"
-              />
-
-              <div className="flex items-center justify-between text-[11px] text-gray-500">
-                <span className="flex items-center gap-1">
-                  <Info className="w-3.5 h-3.5 text-[#00FF00]" /> A IA responderá dúvidas livremente com base estrita no que foi informado aqui.
-                </span>
-                <span>{autonomousPrompt.length} caracteres</span>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Nome do produto <span className="text-red-400">*</span>
+                  <input
+                    value={structuredData.product_name || ''}
+                    onChange={(event) => updateStructuredData({ product_name: event.target.value })}
+                    placeholder="Ex.: Curso de fotografia mobile"
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Público indicado
+                  <input
+                    value={structuredData.target_audience || ''}
+                    onChange={(event) => updateStructuredData({ target_audience: event.target.value })}
+                    placeholder="Para quem é indicado?"
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
               </div>
+
+              <label className="block space-y-1.5 text-xs font-bold text-gray-300">
+                O que é o produto?
+                <textarea
+                  rows={2}
+                  value={structuredData.description || ''}
+                  onChange={(event) => updateStructuredData({ description: event.target.value })}
+                  placeholder="Descreva em poucas palavras."
+                  className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Benefícios comprovados <span className="text-red-400">*</span>
+                  <textarea
+                    rows={4}
+                    value={listToLines(structuredData.benefits)}
+                    onChange={(event) => updateStructuredData({ benefits: linesToList(event.target.value) })}
+                    placeholder={'Um benefício por linha.\nEx.: Aulas gravadas para assistir no próprio ritmo'}
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Diferenciais reais
+                  <textarea
+                    rows={4}
+                    value={listToLines(structuredData.differentials)}
+                    onChange={(event) => updateStructuredData({ differentials: linesToList(event.target.value) })}
+                    placeholder={'Um diferencial por linha.\nNão inclua comparações sem comprovação.'}
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-[#222] bg-black/50 p-4">
+                <h4 className="text-xs font-bold text-white">Preço e pagamento</h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-xs text-gray-300">
+                    Preço à vista
+                    <input
+                      value={structuredData.pricing?.cash_price || ''}
+                      onChange={(event) => updatePricing({ cash_price: event.target.value })}
+                      placeholder="Ex.: R$ 97,00"
+                      className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-xs text-gray-300">
+                    Parcelamento, se houver
+                    <input
+                      value={structuredData.pricing?.installments || ''}
+                      onChange={(event) => updatePricing({ installments: event.target.value })}
+                      placeholder="Ex.: 3x de R$ 35,00 ou não informado"
+                      className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1.5 text-xs text-gray-300">
+                  Formas e condições de pagamento
+                  <textarea
+                    rows={2}
+                    value={listToLines(structuredData.payment_conditions)}
+                    onChange={(event) => updateStructuredData({ payment_conditions: linesToList(event.target.value) })}
+                    placeholder="Informe apenas meios e condições realmente disponíveis."
+                    className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Entrega e acesso
+                  <textarea
+                    rows={3}
+                    value={structuredData.delivery || ''}
+                    onChange={(event) => updateStructuredData({ delivery: event.target.value })}
+                    placeholder="O que o comprador recebe e como acessa?"
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Garantia e reembolso
+                  <textarea
+                    rows={3}
+                    value={structuredData.guarantee || ''}
+                    onChange={(event) => updateStructuredData({ guarantee: event.target.value })}
+                    placeholder="Informe os termos exatos ou deixe em branco."
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1.5 text-xs font-bold text-gray-300">
+                Política de cancelamento ou reembolso
+                <textarea
+                  rows={2}
+                  value={structuredData.refund_policy || ''}
+                  onChange={(event) => updateStructuredData({ refund_policy: event.target.value })}
+                  placeholder="Opcional. A IA não inventará uma política se ficar vazio."
+                  className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                />
+              </label>
+
+              <div className="space-y-3 rounded-xl border border-[#222] bg-black/50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-white">Perguntas frequentes</h4>
+                    <p className="mt-1 text-[11px] text-gray-500">Adicione respostas aprovadas para dúvidas comuns.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStructuredData({
+                        faqs: [...(structuredData.faqs || []), { question: '', answer: '' }],
+                      })
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-[#333] px-3 py-2 text-xs font-bold text-gray-200 hover:border-[#00FF00]/50 hover:text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Adicionar pergunta
+                  </button>
+                </div>
+                {(structuredData.faqs || []).map((faq, index) => (
+                  <div key={`agent-faq-${index}`} className="grid grid-cols-1 gap-2 rounded-lg border border-[#222] p-3 sm:grid-cols-[1fr_1fr_auto]">
+                    <input
+                      value={faq.question}
+                      onChange={(event) => {
+                        const faqs = [...(structuredData.faqs || [])];
+                        faqs[index] = { ...faqs[index], question: event.target.value };
+                        updateStructuredData({ faqs });
+                      }}
+                      placeholder="Pergunta do comprador"
+                      aria-label={`Pergunta frequente ${index + 1}`}
+                      className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-xs text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                    />
+                    <input
+                      value={faq.answer}
+                      onChange={(event) => {
+                        const faqs = [...(structuredData.faqs || [])];
+                        faqs[index] = { ...faqs[index], answer: event.target.value };
+                        updateStructuredData({ faqs });
+                      }}
+                      placeholder="Resposta confirmada"
+                      aria-label={`Resposta frequente ${index + 1}`}
+                      className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2.5 text-xs text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateStructuredData({
+                          faqs: (structuredData.faqs || []).filter((_, faqIndex) => faqIndex !== index),
+                        })
+                      }
+                      aria-label={`Remover pergunta frequente ${index + 1}`}
+                      className="flex items-center justify-center rounded-lg border border-[#333] px-3 py-2 text-rose-400 hover:border-rose-500/50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <label className="block space-y-1.5 text-xs font-bold text-gray-300">
+                O que a IA nunca deve prometer?
+                <textarea
+                  rows={3}
+                  value={listToLines(structuredData.commercial_restrictions)}
+                  onChange={(event) =>
+                    updateStructuredData({ commercial_restrictions: linesToList(event.target.value) })
+                  }
+                  placeholder={'Um limite por linha.\nEx.: Não garantir resultados financeiros.'}
+                  className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Estilo da conversa
+                  <input
+                    value={structuredData.tone_of_voice || ''}
+                    onChange={(event) => updateStructuredData({ tone_of_voice: event.target.value })}
+                    placeholder="Ex.: acolhedor e direto, com frases curtas e sem pressão."
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                  <span className="block font-normal text-gray-500">
+                    Define como a IA escreve as respostas em texto; não gera nem envia áudio.
+                  </span>
+                </label>
+                <label className="space-y-1.5 text-xs font-bold text-gray-300">
+                  Orientações adicionais
+                  <textarea
+                    rows={2}
+                    value={additionalInstructions}
+                    onChange={(event) => setAdditionalInstructions(event.target.value)}
+                    placeholder="Opcional. Regras extras para o atendimento."
+                    className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {flow.agent_additional_instructions === undefined && flow.autonomous_prompt?.trim() && (
+                <p className="flex items-start gap-1.5 rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-[11px] leading-relaxed text-amber-200">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Briefing anterior preservado em “Orientações adicionais”. Revise-o e remova trechos que já foram preenchidos nesta ficha.
+                </p>
+              )}
             </div>
 
             {/* Acervo de Mídias / Upload de Arquivos para a IA */}
             <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-5 space-y-3">
               <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                 <UploadCloud className="w-4 h-4 text-[#00FF00]" />
-                <span>Acervo de Mídias / Upload de Arquivos para a IA</span>
+                <span>Arquivos do produto</span>
               </div>
               <p className="text-xs text-gray-400">
-                Faça upload de PDFs, imagens ou áudios que estarão disponíveis para entrega ao comprador após o pagamento.
+                Envie imagens e PDFs. Para a IA enviar uma imagem, preencha o que ela mostra e quando deve ser usada; depois salve e publique o agente. Limite de 15 MB por arquivo.
               </p>
-              <div className="border border-[#262626] rounded-xl p-3 bg-black/50">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
+                  ref={mediaImageInputRef}
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.aac"
-                  onChange={handleMediaUpload}
-                  className="block w-full text-sm text-gray-400
-                    file:mr-4 file:py-2 file:px-4
-                    file:rounded-full file:border-0
-                    file:text-sm file:font-semibold
-                    file:bg-[#00FF00] file:text-black
-                    hover:file:bg-[#1aff1a]
-                    cursor-pointer"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleMediaUpload(file, 'image');
+                    event.target.value = '';
+                  }}
                 />
+                <input
+                  ref={mediaPdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleMediaUpload(file, 'pdf');
+                    event.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => mediaImageInputRef.current?.click()}
+                  disabled={isUploadingMediaImage || isUploadingMediaPdf}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#00FF00]/50 bg-[#00FF00]/10 px-4 py-3 text-sm font-bold text-[#00FF00] transition-colors hover:bg-[#00FF00]/20 disabled:cursor-wait disabled:opacity-50"
+                >
+                  {isUploadingMediaImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Image className="h-4 w-4" />}
+                  {isUploadingMediaImage ? 'Enviando imagem...' : 'Enviar imagem'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mediaPdfInputRef.current?.click()}
+                  disabled={isUploadingMediaImage || isUploadingMediaPdf}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#333] bg-black px-4 py-3 text-sm font-bold text-gray-200 transition-colors hover:border-[#00FF00]/50 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                >
+                  {isUploadingMediaPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                  {isUploadingMediaPdf ? 'Enviando PDF...' : 'Enviar arquivo PDF'}
+                </button>
+              </div>
+              {mediaUploadError && (
+                <p role="alert" className="text-xs text-red-300">{mediaUploadError}</p>
+              )}
                 {mediaLibrary.length > 0 && (
-                  <div className="mt-3 space-y-1">
-                    {mediaLibrary.map((file, i) => (
-                      <div key={i} className="flex items-center justify-between gap-2 p-2 bg-[#0a0a0a] border border-[#1f1f1f] rounded-lg">
-                        <span className="text-xs text-gray-300 truncate">{file.name}</span>
-                        <span className="text-[10px] text-gray-500">{file.type}</span>
-                        <a
-                          href={file.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs text-[#00FF00] hover:underline"
-                        >
-                          Abrir
-                        </a>
-                        <button
-                          onClick={() => removeMedia(i)}
-                          className="text-rose-400 hover:text-rose-300 ml-2"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))}
+                  <div className="mt-3 space-y-3">
+                    {mediaLibrary.map((file, i) => {
+                      const imageNumber = file.type.startsWith('image/')
+                        ? mediaLibrary
+                            .slice(0, i + 1)
+                            .filter((asset) => asset.type.startsWith('image/')).length
+                        : 0;
+                      return (
+                        <div key={`${file.url}-${i}`} className="space-y-3 rounded-lg border border-[#1f1f1f] bg-[#0a0a0a] p-3">
+                          <div className="flex items-center gap-3">
+                            {file.type.startsWith('image/') && (
+                              <img
+                                src={file.url}
+                                alt={`Prévia da imagem ${imageNumber}`}
+                                className="h-14 w-14 rounded-md object-cover"
+                                loading="lazy"
+                              />
+                            )}
+                            <span className="min-w-0 flex-1 truncate text-xs text-gray-300">
+                              {file.type.startsWith('image/') ? `Imagem ${imageNumber} · ` : ''}{file.name}
+                            </span>
+                            <span className="text-[10px] text-gray-500">{file.type === 'application/pdf' ? 'PDF' : 'Imagem'}</span>
+                            <a
+                              href={file.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-[#00FF00] hover:underline"
+                            >
+                              Abrir
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => removeMedia(i)}
+                              aria-label={`Remover ${file.name}`}
+                              className="text-rose-400 hover:text-rose-300"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          {file.type.startsWith('image/') && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <label className="space-y-1.5 text-[11px] font-semibold text-gray-300">
+                                O que aparece nesta imagem?
+                                <textarea
+                                  rows={2}
+                                  value={file.description || ''}
+                                  onChange={(event) => updateMediaDetails(i, 'description', event.target.value)}
+                                  placeholder="Ex.: Capa do e-book e módulos incluídos."
+                                  className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2 text-xs font-normal text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                                />
+                              </label>
+                              <label className="space-y-1.5 text-[11px] font-semibold text-gray-300">
+                                Quando a IA deve enviar?
+                                <textarea
+                                  rows={2}
+                                  value={file.sendWhen || ''}
+                                  onChange={(event) => updateMediaDetails(i, 'sendWhen', event.target.value)}
+                                  placeholder="Ex.: Quando a pessoa perguntar o que vem no produto."
+                                  className="w-full rounded-lg border border-[#262626] bg-black px-3 py-2 text-xs font-normal text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </div>
             </div>
 
           </div>
+          )}
 
           {/* Coluna Direita: Pagamento, Checkout, Entrega */}
+          {view === 'checkout' && (
           <div className="space-y-6 lg:col-span-1">
 
             {/* Field 2: Link de Pagamento */}
@@ -1142,7 +1784,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
               <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-white flex items-center gap-2">
                   <Link className="w-4 h-4 text-[#00FF00]" />
-                  <span>2. Link de pagamento</span>
+                  <span>Link de pagamento</span>
                 </label>
                   {paymentUrlCheck.isHttps && (
                     <span className="text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30 flex items-center gap-1">
@@ -1188,27 +1830,28 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   <div>
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
                       <QrCode className="w-4 h-4 text-[#00FF00]" />
-                      <span>3.1 Modo de Checkout</span>
+                      <span>Integração de pagamento</span>
                     </h3>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      Escolha como o comprador paga: Pix manual com chave, link de checkout externo, ou integração via API com webhook e entrega automática de PDF.
+                      Conecte o checkout que você usa para o X1 validar o pagamento e liberar seu produto.
                     </p>
                   </div>
                 </div>
 
-                {/* 3 Modos de Checkout (mutuamente exclusivos) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {/* 2 modos principais + Pix manual na área avançada */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setCheckoutMode('pix_manual')}
+                    onClick={() => setCheckoutMode('integrated')}
                     className={`text-xs py-3 px-3 rounded-xl font-bold transition-all flex flex-col items-center gap-1.5 ${
-                      checkoutMode === 'pix_manual'
+                      checkoutMode === 'integrated'
                         ? 'bg-[#00FF00] text-black shadow-neon'
                         : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
                     }`}
                   >
-                    <span>💵</span>
-                    <span>PIX Manual</span>
+                    <span>⚡</span>
+                    <span>Seu checkout + webhook X1</span>
+                    <span className="text-[9px] uppercase tracking-wide">Confirmação e entrega automáticas</span>
                   </button>
                   <button
                     type="button"
@@ -1220,21 +1863,44 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                     }`}
                   >
                     <span>🔗</span>
-                    <span>Link Checkout</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCheckoutMode('integrated')}
-                    className={`text-xs py-3 px-3 rounded-xl font-bold transition-all flex flex-col items-center gap-1.5 ${
-                      checkoutMode === 'integrated'
-                        ? 'bg-[#00FF00] text-black shadow-neon'
-                        : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    <span>🔌</span>
-                    <span>API Integrada</span>
+                    <span>Link externo sem webhook X1</span>
+                    <span className="text-[9px] uppercase tracking-wide">O X1 não confirma nem libera o produto</span>
                   </button>
                 </div>
+
+                {/* Avançado: Pix manual (entrega depende de confirmação humana) */}
+                <details
+                  className="rounded-xl border border-[#1f1f1f] bg-black/40"
+                  open={checkoutMode === 'pix_manual'}
+                >
+                  <summary className="cursor-pointer select-none px-4 py-2.5 text-[11px] text-gray-500 hover:text-gray-300">
+                    Opções avançadas
+                  </summary>
+                  <div className="px-4 pb-4 pt-1 space-y-2">
+                    <p className="text-[10px] text-gray-500">
+                      Para quem não usa gateway e aceita confirmar cada pagamento manualmente.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutMode('pix_manual')}
+                      className={`text-xs py-2.5 px-3 w-full rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${
+                        checkoutMode === 'pix_manual'
+                          ? 'bg-[#00FF00] text-black shadow-neon'
+                          : 'bg-black border border-[#262626] text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      <span>💵</span>
+                      <span>PIX Manual (chave própria)</span>
+                    </button>
+                    {checkoutMode === 'pix_manual' && (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+                        ⚠️ Modo manual: o dinheiro cai direto na sua conta (sem taxa), mas a entrega só acontece
+                        depois de você confirmar cada pagamento no painel. Para vender 100% no automático, use o
+                        modo de checkout integrado.
+                      </div>
+                    )}
+                  </div>
+                </details>
 
                 {/* Modo: PIX Manual */}
                 {checkoutMode === 'pix_manual' && (
@@ -1347,60 +2013,195 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                     </p>
                     <div className="p-2 bg-[#141414] border border-[#262626] rounded-lg text-gray-400 text-xs flex items-center gap-2">
                       <Info className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                      <span>Link configurado no campo "Link de pagamento" (Field 2).</span>
+                      <span>Link configurado no campo "Link de pagamento" acima.</span>
                     </div>
                   </div>
                 )}
 
-                {/* Modo: API Integrada (genérica) */}
+                {/* Modo: webhook com validação real */}
                 {checkoutMode === 'integrated' && (
                   <div className="space-y-3 bg-black/40 p-4 rounded-xl border border-[#222]">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex items-start justify-between gap-3">
                       <div>
-                        <label className="block text-xs font-semibold text-gray-300 mb-1">
-                          Provedor de Pagamento
-                        </label>
-                        <select
-                          className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00]"
-                          defaultValue="generic"
-                          onChange={() => {}}
-                        >
-                          <option value="generic">API Genérica (qualquer gateway)</option>
-                        </select>
-                        <p className="text-[10px] text-gray-500 mt-1 italic">
-                          Integração via webhook/postback. Funciona com qualquer gateway de pagamento.
+                        <h4 className="text-sm font-bold text-white">Automação de pagamento</h4>
+                        <p className="text-xs text-gray-400 mt-1">
+                          Configure o checkout e valide um evento real antes de prometer a entrega automática.
                         </p>
                       </div>
+                      {isWebhookSetupUnmodified && webhookSetup?.deliveryAutomaticActive && (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Entrega Automática Ativa
+                        </span>
+                      )}
+                    </div>
 
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-300 mb-1">
+                        Formato do webhook
+                      </label>
+                      <select
+                        value={webhookProvider}
+                        onChange={(event) => {
+                          setWebhookProvider(event.target.value as WebhookProvider);
+                          setWebhookTestMessage(null);
+                          setWebhookTestError(null);
+                        }}
+                        className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00]"
+                      >
+                        {!primaryWebhookProviders.includes(webhookProvider) && (
+                          <option value={webhookProvider}>
+                            {legacyWebhookProviderLabels[webhookProvider] || 'Checkout salvo anteriormente'}
+                          </option>
+                        )}
+                        <option value="hotmart">Hotmart (a validar)</option>
+                        <option value="kiwify">Kiwify (a validar)</option>
+                        <option value="eduzz">Eduzz (a validar)</option>
+                        <option value="monetizze">Monetizze (a validar)</option>
+                        <option value="braip">Braip (a validar)</option>
+                        <option value="cakto">Cakto (adaptador verificado)</option>
+                        <option value="kirvano">Kirvano (a validar)</option>
+                        <option value="generic">Outro checkout (formato genérico)</option>
+                      </select>
+                      <p className="text-[10px] text-gray-500 mt-1">
+                        {webhookProvider === 'cakto'
+                          ? 'O adaptador Cakto valida a assinatura oficial e associa a venda ao pedido pelo campo callback.'
+                          : ['mercadopago', 'stripe'].includes(webhookProvider)
+                            ? 'O X1 valida o evento recebido conforme o método de assinatura/token deste provedor.'
+                            : 'Selecionar o nome não garante compatibilidade: este provedor ainda precisa de adaptador validado ou de um middleware que use o contrato genérico do X1.'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-300 mb-1">
+                        Segredo de assinatura/token do checkout
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={webhookSecret}
+                        onChange={(event) => setWebhookSecret(event.target.value)}
+                        placeholder={
+                          isWebhookSetupCurrent && webhookSetup?.configured
+                            ? 'Segredo salvo; deixe vazio para manter'
+                            : 'Cole o segredo configurado no checkout'
+                        }
+                        className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white font-mono focus:outline-none focus:border-[#00FF00]"
+                      />
+                      <p className="text-[10px] text-gray-500 mt-1">
+                        Fica guardado com segurança no servidor e nunca aparece no chat. Salve e publique para ativar os testes.
+                      </p>
+                      {webhookProvider === 'cakto' && (
+                        <p className="text-[10px] text-gray-500 mt-1">
+                          Cole o segredo gerado ao criar o webhook na Cakto. O X1 verifica X-Cakto-Signature e X-Cakto-Timestamp, além do campo secret do corpo.
+                        </p>
+                      )}
+                      {!['cakto', 'mercadopago', 'stripe'].includes(webhookProvider) && (
+                        <p className="text-[10px] text-gray-500 mt-1">
+                          Para os outros provedores, confirme na documentação que eles conseguem enviar a referência X1 e um HMAC do corpo ou token aceito pelo X1. Se não conseguirem, será necessário um adaptador/middleware.
+                        </p>
+                      )}
+                      <p className="text-[10px] text-amber-300 mt-1">
+                        Esta URL só funciona com o site publicado online (HTTPS).
+                      </p>
+                    </div>
+
+                    {webhookProvider === 'mercadopago' && (
                       <div>
                         <label className="block text-xs font-semibold text-gray-300 mb-1">
-                          URL do Webhook (Postback)
+                          Access Token do vendedor no Mercado Pago
                         </label>
                         <input
-                          type="url"
-                          value={webhookUrl}
-                          onChange={(e) => setWebhookUrl(e.target.value)}
-                          placeholder="https://seusite.com/api/webhook"
+                          type="password"
+                          autoComplete="new-password"
+                          value={mercadoPagoAccessToken}
+                          onChange={(event) => setMercadoPagoAccessToken(event.target.value)}
+                          placeholder={
+                            isWebhookSetupCurrent && webhookSetup?.mercadoPagoAccessTokenConfigured
+                              ? 'Token salvo; deixe vazio para manter'
+                              : 'Cole o Access Token da conta Mercado Pago'
+                          }
                           className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white font-mono focus:outline-none focus:border-[#00FF00]"
                         />
                         <p className="text-[10px] text-gray-500 mt-1">
-                          Cole esta URL na seção de Webhooks/Postbacks do seu gateway para receber notificações em tempo real.
+                          Usado para confirmar o pagamento direto na sua conta Mercado Pago. Fica guardado com segurança e nunca aparece no chat.
                         </p>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-300 mb-1">
+                        URL do webhook X1 GHOST (cole no painel do checkout)
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={currentWebhookUrl}
+                          className="w-full min-w-0 px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-gray-200 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => navigator.clipboard?.writeText(currentWebhookUrl)}
+                          className="shrink-0 rounded-xl border border-[#333] px-3 text-xs font-bold text-gray-200 hover:text-white"
+                        >
+                          Copiar
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-[#1c1c1c]">
-                      <span className="text-xs text-gray-300">Entrega automática de PDF na conversa ou e-mail após pagamento confirmado</span>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={autoPdfDelivery}
-                          onChange={(e) => setAutoPdfDelivery(e.target.checked)}
-                          className="sr-only peer"
-                        />
-                        <div className="w-8 h-4 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#00FF00]"></div>
-                      </label>
+                    {webhookProvider === 'cakto' ? (
+                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-emerald-100/80">
+                        No painel Cakto, crie um webhook para purchase_approved, refund e chargeback usando a URL acima e o segredo gerado. O X1 acrescenta o ID do pedido no parâmetro callback do checkout quando o link ainda não define esse parâmetro. Para o teste real, use o código de teste como callback em uma compra de teste aprovada.
+                      </div>
+                    ) : !['mercadopago', 'stripe'].includes(webhookProvider) ? (
+                      <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-[11px] leading-relaxed text-amber-100/80">
+                        A integração automática deste provedor ainda não foi verificada. O contrato genérico exige referência do pedido, status e autenticação compatíveis com o X1; confirme os campos e a assinatura em sandbox antes de ativar entregas. Em desenvolvimento, testes locais não substituem um evento real do checkout.
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-[11px] leading-relaxed text-emerald-100/80">
+                        Configure esta URL e o segredo no painel do provedor. A entrega só é liberada após uma confirmação validada e vinculada ao pedido correto.
+                      </div>
+                    )}
+
+                    <div className="border-t border-[#1c1c1c] pt-3 text-xs text-gray-300">
+                      O produto configurado na seção Entrega será liberado no chat após a confirmação validada do pagamento.
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-[#1c1c1c] pt-3">
+                      <button
+                        type="button"
+                        onClick={handleTestWebhookServer}
+                        disabled={!isWebhookConfigured || isTestingWebhookServer}
+                        className="rounded-xl border border-[#333] bg-[#111] px-3 py-2.5 text-xs font-bold text-gray-200 hover:text-white disabled:opacity-40"
+                      >
+                        {isTestingWebhookServer ? 'Testando servidor...' : 'Testar Servidor (Simulação Interna)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleStartProviderWebhookTest}
+                        disabled={!isWebhookConfigured || isWaitingForProviderTest}
+                        className="rounded-xl bg-[#00FF00] px-3 py-2.5 text-xs font-black text-black hover:bg-[#1aff1a] disabled:opacity-40"
+                      >
+                        {isWaitingForProviderTest ? 'Aguardando evento real...' : 'Testar Webhook Real do Checkout'}
+                      </button>
+                    </div>
+                    {!isWebhookConfigured && (
+                      <p className="text-[10px] text-amber-300">
+                        Salve e publique as credenciais do webhook antes de executar qualquer teste.
+                      </p>
+                    )}
+                    {isWebhookSetupCurrent && webhookSetup?.providerTestReference && (
+                      <p className="break-all rounded-lg bg-black p-2 text-[10px] text-gray-300">
+                        Código de teste:{' '}
+                        <code>{webhookSetup.providerTestReference}</code>
+                      </p>
+                    )}
+                    {isWebhookSetupUnmodified && webhookSetup?.serverTestPassedAt && (
+                      <p className="text-[10px] text-emerald-300">Teste de simulação concluído. Para liberar a entrega automática, use o teste real.</p>
+                    )}
+                    {webhookTestMessage && <p className="text-xs text-emerald-300">{webhookTestMessage}</p>}
+                    {webhookTestError && <p className="text-xs text-red-300">{webhookTestError}</p>}
                   </div>
                 )}
                 {/* Configuração de Entrega pós-pagamento */}
@@ -1434,7 +2235,7 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   {deliveryType === 'digital_file' && (
                     <div className="space-y-2 pt-1">
                       <label className="block text-xs font-semibold text-gray-300">
-                        URL do Arquivo Seguro (Vercel Blob / Supabase)
+                        URL do Arquivo Protegido
                       </label>
                       <input
                         type="url"
@@ -1480,12 +2281,63 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   )}
                 </div>
               </div>
-            </div>
 
+              <div className="space-y-3">
+                {(checkoutError || publishError || draftError) && (
+                  <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200">
+                    {checkoutError || publishError || draftError}
+                  </div>
+                )}
+                {activationSuccess && (
+                  <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+                    Checkout salvo e atendimento publicado com sucesso.
+                  </div>
+                )}
+                <div className="flex justify-center border-t border-[#1a1a1a] pt-4">
+                  <button
+                    type="button"
+                    onClick={handleSaveCheckout}
+                    disabled={isSavingAutonomous || isActivating}
+                    className="flex min-h-12 w-full max-w-md items-center justify-center gap-2 rounded-xl bg-[#00FF00] px-5 py-2.5 text-center text-xs font-black uppercase tracking-wider text-black shadow-[0_0_15px_rgba(0,255,0,0.3)] transition-all hover:bg-[#1aff1a] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                  >
+                    {isSavingAutonomous ? (
+                      <>
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                        <span>Salvando e publicando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Save className="h-4 w-4 shrink-0" />
+                        <span>Salvar Checkout e Publicar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+            <CheckoutSettings
+              flow={flow}
+              onUpdateFlow={onUpdateFlow}
+              userId={userId}
+              embedded
+            />
           </div>
+          )}
 
           {/* Botão fixo no rodapé - largura total */}
-          <div className="lg:col-span-2">
+          {view === 'agent' && (<div className="lg:col-span-2">
+            {(checkoutError || publishError || draftError) && (
+              <div role="alert" className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200">
+                {checkoutError || publishError || draftError}
+              </div>
+            )}
+            {(activationSuccess || autonomousSaveSuccess) && (
+              <div role="status" className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+                {activationSuccess
+                  ? 'Agente ativado e atendimento publicado com sucesso.'
+                  : 'Configuração salva com sucesso.'}
+              </div>
+            )}
             <div className="flex items-center justify-center gap-3 pt-3 pb-6 border-t border-[#1a1a1a]">
                 <button
                   type="button"
@@ -1511,6 +2363,9 @@ Escreva com suas palavras. A IA usará essas informações como base para conver
                   )}
                 </button>
               </div>
+            </div>
+          )}
+
           </div>
         </div>
       </div>
