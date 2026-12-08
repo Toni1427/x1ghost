@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "server": "node server/src/index.js",
     "test": "node --test --experimental-strip-types --test-concurrency=1 tests/",
+    "verify": "npm run typecheck && npm test && npm run build",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

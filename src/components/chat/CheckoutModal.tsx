@@ -4,6 +4,13 @@ import { SupportedLanguage, UtmParams } from '../../types';
 import { UI_TEXT } from '../../lib/i18n';
 import { buildCheckoutUrl } from '../../lib/checkout';
 
+declare global {
+  interface Window {
+    /** Trava a abertura do checkout externo enquanto o navegador processa o clique. */
+    __x1ExternalCheckoutOpened?: boolean;
+  }
+}
+
 interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;

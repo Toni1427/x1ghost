@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ClerkProvider, SignedIn, SignedOut, UserButton, useUser, useClerk } from '@clerk/clerk-react';
+import { ClerkProvider, UserButton, useUser, useClerk, useAuth } from '@clerk/clerk-react';
 import { dark } from '@clerk/themes';
 import { defaultFlow } from './mockData/initialFlow';
 import { FlowConfig, SupportedLanguage } from './types';
@@ -526,6 +526,26 @@ const SignedInContent: React.FC = () => {
   return <DashboardContent user={user ?? null} />;
 };
 
+// Conteúdo dentro do ClerkProvider: trata estados de autenticação explicitamente
+// para nunca ficar em branco enquanto o Clerk resolve a sessão.
+const ClerkApp: React.FC = () => {
+  const { isSignedIn, isLoaded } = useAuth();
+
+  if (!isLoaded) {
+    return (
+      <div className="h-[100dvh] w-full bg-black flex items-center justify-center text-white text-sm">
+        Carregando sessão...
+      </div>
+    );
+  }
+
+  if (isSignedIn) {
+    return <SignedInContent />;
+  }
+
+  return <AuthPage />;
+};
+
 // ============================================
 // APP PRINCIPAL
 // ============================================
@@ -591,12 +611,7 @@ export const App: React.FC = () => {
         },
       }}
     >
-      <SignedOut>
-        <AuthPage />
-      </SignedOut>
-      <SignedIn>
-        <SignedInContent />
-      </SignedIn>
+      <ClerkApp />
     </ClerkProvider>
   );
 };

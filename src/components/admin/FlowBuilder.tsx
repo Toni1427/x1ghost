@@ -170,6 +170,9 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   );
   const [copiedLink, setCopiedLink] = useState(false);
   const [slugError, setSlugError] = useState<string | null>(null);
+  // Declarado aqui (antes do efeito que o consome) — usar antes da declaração
+  // dispara ReferenceError (TDZ) e quebra o painel inteiro.
+  const [activationSuccess, setActivationSuccess] = useState(false);
 
   // Se o slug vier vazio ou for o valor padrão antigo, gera um único baseado no produto.
   // Isso evita colisão com o slug "meu-atendimento" de outro vendedor.
@@ -252,7 +255,6 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [isSavingAutonomous, setIsSavingAutonomous] = useState(false);
   const [autonomousSaveSuccess, setAutonomousSaveSuccess] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
-  const [activationSuccess, setActivationSuccess] = useState(false);
 
   // Estados de Pagamentos e Pix Manual (Etapa 5) — 3 modos de checkout
   const primaryWebhookProviders: WebhookProvider[] = [
