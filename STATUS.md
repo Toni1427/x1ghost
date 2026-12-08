@@ -46,16 +46,22 @@ Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Verce
 ### Bug #6 — Typecheck quebrado (4 erros)
 `merged` usado antes da declaração (App.tsx), `new Error(msg, { cause })` incompatível com lib ES2020 (FlowBuilder) e `clearChatSimulatorSession` sem import (ChatContainer). **Todos corrigidos** — `npm run typecheck` verde.
 
+### Bug #7 — ReferenceError (TDZ) que quebrava o PAINEL INTEIRO (crítico, publicado e corrigido)
+- `src/components/admin/FlowBuilder.tsx`: o efeito que restaura o estado de ativação usava `activationSuccess` no **array de dependências** (linha 226) **antes** da declaração do `useState` (linha 255).
+- Em runtime isso é **ReferenceError: Cannot access 'activationSuccess' before initialization** na montagem do `FlowBuilder`. Como o `FlowBuilder` fica **montado mesmo com a aba oculta**, isso derrubava o painel inteiro (abas Builder + Checkout + Chat).
+- Confirmado no bundle minificado publicado (`[le,G]=P.useState(!1)` **depois** do `useEffect`).
+- **Fix:** declaração do `useState` movida para antes do efeito; verificado no bundle de produção (declaração agora ANTES do efeito).
+- **Prevenção:** novo script `npm run verify` (typecheck + testes + build). Rodar sempre antes de publicar.
+
 ## 🧪 Estado verificado (08/12/2026, após o deploy)
-- `npm test` → **119 testes, 0 falhas** (21 arquivos).
-- `npm run build` → ✅ verde.
-- `npm run typecheck` → ✅ verde.
+- `npm run verify` → **typecheck ✅ · 119 testes / 0 falhas ✅ · build ✅**.
 - **Produção (https://x1ghost.com) verificada:**
   - `GET /api/agent/config` → `hasFlow=True`, `paymentConfig=True`, `defaultMethod=external_link`, `externalLink=https://pay.kiwify.com.br/PEkfmo3`, `public_slug=legado-do-natal`, preço 27,00. ✅
   - `POST /api/agent/config` (salvar) → 200 e o GET seguinte devolve **tudo** (pix/entrega/provider intactos). ✅
   - `GET /api/funnel/publish?slug=legado-do-natal` → `backend: "supabase"`, sem warnings. ✅
   - `GET /api/public/chat?slug=legado-do-natal` → produto, preço, link e `payment_config` corretos. ✅
   - Slug reservado (`seller-config-*`) → **404** em `/api/funnel/publish` e `/api/public/chat`. ✅
+  - Bundle publicado:TDZ do FlowBuilder **resolvido** (checado no JS servido). ✅
 - **Supabase:** `public_attendances` com 2 linhas — `legado-do-natal` (publicação real) e `seller-config-user_3lni8ueccfgzfqjtoipjm9a6jzc` (config do vendedor). O lixo `meu-atendimento` foi apagado.
 
 ## ⏳ Pendências (ordem)
@@ -78,11 +84,11 @@ Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Verce
 
 ## 📁 Estado do git
 - `master`, sem remote (release é local).
-- `d3a9b52` (16/11) → **`8280502` (08/12)** — fix do reload + e-mail Brevo + isolamento dos testes.
+- `d3a9b52` (16/11) → `8280502` (fix do reload + e-mail Brevo + isolamento dos testes) → `280a155` (STATUS) → **`8af235b` (TDZ do FlowBuilder)**.
 
 ## 📌 Contexto do projeto (inalterado)
 - SaaS de chatbot de vendas: chat com visual idêntico ao WhatsApp, IA vendedora **100% autônoma** (modo `autonomous`, sem funil engessado), uploads, persona, fechamento (PDF no chat / checkout externo / Pix manual) e liberação automática pós-pagamento.
-- Dev: `npm run dev` (Vite :3000) · `npm run server` (Express :5000) · `npm run build` · `npm test` · `npm run typecheck`.
+- Dev: `npm run dev` (Vite :3000) · `npm run server` (Express :5000) · `npm run build` · `npm test` · `npm run typecheck` · **`npm run verify` (typecheck + testes + build — rode antes de publicar)**.
 
 ## 🔑 Regras FIXAS do projeto (não violar)
 1. **IA = `gemini-2.5-flash`**. **NUNCA usar `gemini-pro-latest` no código**.
