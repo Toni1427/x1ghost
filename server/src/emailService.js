@@ -1,51 +1,25 @@
-import 'dotenv/config';
-
 /**
- * Serviço de envio de e-mail de entrega (Pós-pagamento).
+ * server/src/emailService.js
+ * Serviço de envio de e-mail de entrega (pós-pagamento) — agora via BREVO.
  *
- * Quando um pedido é confirmado (webhook do gateway ou confirmação manual
- * do vendedor), o servidor envia ao comprador um e-mail com o acesso:
- *   - Arquivo digital (PDF)  -> botão de download
- *   - Link de acesso         -> botão para área de membros
- *   - Instruções em texto    -> texto da entrega
+ * Compatível com os imports existentes em api/payment.js.
+ * Toda a lógica de transporte vive em ../lib/email.js (Brevo apenas, sem Resend).
  *
- * Provedor: Resend (https://resend.com) via API REST (sem SDK).
- * Configuração opcional por variáveis de ambiente:
- *   - RESEND_API_KEY  -> chave da API Resend (rf_...)
- *   - EMAIL_FROM      -> remetente aprovado no Resend (ex: "X1 GHOST <produto@x1ghost.com>")
+ * Variáveis de ambiente:
+ *   BREVO_API_KEY  -> chave da API Brevo
  *
- * Regra de segurança: a falha de e-mail NUNCA bloqueia a confirmação do
- * pagamento nem a entrega no chat — no pior caso o e-mail não sai e o
- * erro fica registrado no log do servidor.
+ * Regra de segurança: falha de e-mail NUNCA bloqueia confirmação de pagamento.
  */
 
-const RESEND_ENDPOINT = 'https://api.resend.com/emails';
-
-function env(...names) {
-  for (const name of names) {
-    const value = process.env[name];
-    if (value && String(value).trim()) return String(value).trim();
-  }
-  return '';
-}
-
-export function getEmailDeliveryConfig() {
-  const apiKey = env('RESEND_API_KEY');
-  const from = env('EMAIL_FROM') || 'X1 GHOST <onboarding@resend.dev>';
-  return {
-    hasApiKey: Boolean(apiKey),
-    apiKey,
-    from,
-  };
-}
-
-export function isEmailDeliveryConfigured() {
-  return getEmailDeliveryConfig().hasApiKey;
-}
+import {
+  sendEmail,
+  isEmailConfigured,
+  FROM_EMAIL,
+  FROM_NAME,
+} from '../../lib/email.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** Validação tolerante de e-mail (usada no painel e nos endpoints). */
 export function isValidEmail(email) {
   if (!email || typeof email !== 'string') return false;
   const trimmed = email.trim();
@@ -56,6 +30,18 @@ export function normalizeEmail(email) {
   if (!email || typeof email !== 'string') return null;
   const trimmed = email.trim().toLowerCase();
   return isValidEmail(trimmed) ? trimmed : null;
+}
+
+export function isEmailDeliveryConfigured() {
+  return isEmailConfigured();
+}
+
+export function getEmailDeliveryConfig() {
+  return {
+    provider: 'brevo',
+    configured: isEmailConfigured(),
+    from: `${FROM_NAME} <${FROM_EMAIL}>`,
+  };
 }
 
 function escapeHtml(value) {
@@ -78,11 +64,11 @@ function buildDeliveryBlock(order) {
       <p style="margin:0 0 16px;">Seu arquivo está pronto para download:</p>
       <p style="margin:0;">
         <a href="${escapeHtml(payload.fileUrl)}" target="_blank" rel="noopener"
-           style="display:inline-block;background:#10b981;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:10px;font-size:15px;">
+           style="display:inline-block;background:#00FF00;color:#000000;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:10px;font-size:15px;">
           Baixar ${fileName}
         </a>
       </p>
-      <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">Se o botão não funcionar, copie este endereço no navegador:<br />
+      <p style="margin:16px 0 0;font-size:12px;color:#9ca3af;">Se o botão não funcionar, copie este endereço no navegador:<br />
         <span style="word-break:break-all;">${escapeHtml(payload.fileUrl)}</span>
       </p>`;
   }
@@ -92,11 +78,11 @@ function buildDeliveryBlock(order) {
       <p style="margin:0 0 16px;">Acesse seu conteúdo por este link:</p>
       <p style="margin:0;">
         <a href="${escapeHtml(payload.externalUrl)}" target="_blank" rel="noopener"
-           style="display:inline-block;background:#10b981;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:10px;font-size:15px;">
+           style="display:inline-block;background:#00FF00;color:#000000;text-decoration:none;font-weight:bold;padding:12px 28px;border-radius:10px;font-size:15px;">
           Acessar meu conteúdo
         </a>
       </p>
-      <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">Se o botão não funcionar, copie este endereço no navegador:<br />
+      <p style="margin:16px 0 0;font-size:12px;color:#9ca3af;">Se o botão não funcionar, copie este endereço no navegador:<br />
         <span style="word-break:break-all;">${escapeHtml(payload.externalUrl)}</span>
       </p>`;
   }
@@ -114,32 +100,32 @@ function buildDeliveryEmailHtml(order) {
   const safeAmount = escapeHtml(order.amountFormatted || '');
   return `<!DOCTYPE html>
 <html lang="pt-BR">
-  <body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#111827;">
-    <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb;">
-      <div style="background:#111827;padding:20px 28px;">
-        <span style="color:#34d399;font-weight:bold;font-size:16px;">X1 GHOST</span>
+  <body style="margin:0;padding:24px;background:#000000;font-family:Arial,Helvetica,sans-serif;color:#ffffff;">
+    <div style="max-width:520px;margin:0 auto;background:#111827;border-radius:14px;overflow:hidden;border:1px solid #1f2937;">
+      <div style="background:#000000;padding:20px 28px;">
+        <img src="https://x1ghost.com/logo.png" alt="X1 Ghost" width="120" style="display:block;" />
       </div>
       <div style="padding:28px;">
-        <h1 style="margin:0 0 8px;font-size:20px;">Pagamento confirmado! 🎉</h1>
-        <p style="margin:0 0 20px;font-size:14px;color:#374151;line-height:1.5;">
+        <h1 style="margin:0 0 8px;font-size:20px;color:#00FF00;">Pagamento confirmado! 🎉</h1>
+        <p style="margin:0 0 20px;font-size:14px;color:#e5e7eb;line-height:1.5;">
           Recebemos seu pagamento e liberamos o acesso ao seu produto.
           Guarde este e-mail — ele é sua garantia de acesso.
         </p>
         <table style="width:100%;border-collapse:collapse;margin:0 0 24px;font-size:13px;">
           <tr>
-            <td style="padding:8px 0;color:#6b7280;">Pedido</td>
-            <td style="padding:8px 0;text-align:right;font-weight:bold;">${safeId}</td>
+            <td style="padding:8px 0;color:#9ca3af;">Pedido</td>
+            <td style="padding:8px 0;text-align:right;font-weight:bold;color:#ffffff;">${safeId}</td>
           </tr>
           <tr>
-            <td style="padding:8px 0;color:#6b7280;">Produto</td>
-            <td style="padding:8px 0;text-align:right;font-weight:bold;">${safeName}</td>
+            <td style="padding:8px 0;color:#9ca3af;">Produto</td>
+            <td style="padding:8px 0;text-align:right;font-weight:bold;color:#ffffff;">${safeName}</td>
           </tr>
-          ${safeAmount ? `<tr><td style="padding:8px 0;color:#6b7280;">Valor</td><td style="padding:8px 0;text-align:right;font-weight:bold;">${safeAmount}</td></tr>` : ''}
+          ${safeAmount ? `<tr><td style="padding:8px 0;color:#9ca3af;">Valor</td><td style="padding:8px 0;text-align:right;font-weight:bold;color:#ffffff;">${safeAmount}</td></tr>` : ''}
         </table>
-        <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:20px;font-size:14px;line-height:1.6;">
+        <div style="background:#064e3b;border:1px solid #10b981;border-radius:10px;padding:20px;font-size:14px;line-height:1.6;">
           ${buildDeliveryBlock(order)}
         </div>
-        <p style="margin:24px 0 0;font-size:12px;color:#6b7280;line-height:1.5;">
+        <p style="margin:24px 0 0;font-size:12px;color:#9ca3af;line-height:1.5;">
           Qualquer dúvida, responda este e-mail — nossa equipe cuida do resto.
         </p>
       </div>
@@ -178,43 +164,24 @@ function buildDeliveryEmailText(order) {
  * Nunca lança: devolve { sent, reason? } para o chamador apenas registrar.
  */
 export async function sendDeliveryEmailAsync(order) {
-  const cfg = getEmailDeliveryConfig();
-  if (!cfg.hasApiKey) {
-    return { sent: false, reason: 'not_configured' };
+  if (!isEmailConfigured()) {
+    return { sent: false, reason: 'not_configured', provider: 'brevo' };
   }
 
   const to = normalizeEmail(order?.buyerEmail);
   if (!to) {
-    return { sent: false, reason: 'no_buyer_email' };
+    return { sent: false, reason: 'no_buyer_email', provider: 'brevo' };
   }
 
   try {
-    const response = await fetch(RESEND_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: cfg.from,
-        to: [to],
-        subject: `Seu acesso chegou! (${order.publicId || order.id})`,
-        html: buildDeliveryEmailHtml(order),
-        text: buildDeliveryEmailText(order),
-      }),
-    });
+    const html = buildDeliveryEmailHtml(order);
+    const text = buildDeliveryEmailText(order);
+    const subject = `Seu acesso chegou! (${order.publicId || order.id})`;
 
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '');
-      console.warn('[EmailService] Falha ao enviar e-mail de entrega:', response.status, detail.slice(0, 300));
-      return { sent: false, reason: `resend_${response.status}` };
-    }
-
-    const data = await response.json().catch(() => ({}));
-    console.log(`[EmailService] E-mail de entrega enviado: pedido ${order.publicId || order.id} -> ${to}`);
-    return { sent: true, emailId: data?.id || null };
+    const result = await sendEmail(to, subject, html, text);
+    return { ...result, provider: 'brevo' };
   } catch (err) {
-    console.warn('[EmailService] Erro inesperado no envio de e-mail:', err?.message);
-    return { sent: false, reason: 'unexpected_error' };
+    console.warn('[EmailService] Erro inesperado:', err?.message);
+    return { sent: false, reason: 'unexpected_error', provider: 'brevo' };
   }
 }

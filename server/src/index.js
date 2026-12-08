@@ -27,6 +27,7 @@ import publicChatHandler from '../../api/public/chat.js';
 import chatHandler from '../../api/chat.js';
 import paymentHandler from '../../api/payment.js';
 import smartGeneratorHandler from '../../api/smart-generator.js';
+import testEmailHandler from '../../api/test-email.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -75,6 +76,7 @@ app.all('/api/payment/:action', (req, res) => {
   return paymentHandler(req, res);
 });
 app.all('/api/payment', (req, res) => paymentHandler(req, res));
+app.all('/api/test-email', (req, res) => testEmailHandler(req, res));
 
 // File Upload endpoint for PDFs and Avatars (Vercel Blob with local disk fallback)
 

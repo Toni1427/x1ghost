@@ -75,6 +75,11 @@ import {
 import { CheckoutSettings } from './CheckoutSettings';
 import { buildGuidedAgentPrompt } from '../../lib/guidedAgentPrompt';
 import { normalizeTextLines, splitTextLines } from '../../lib/lineList';
+import {
+  buildCheckoutState,
+  type CheckoutMode,
+  type WebhookProvider,
+} from '../../lib/checkoutState';
 
 interface FlowBuilderProps {
   flow: FlowConfig;
@@ -88,6 +93,26 @@ interface FlowBuilderProps {
 const linesToList = splitTextLines;
 
 const listToLines = (value?: string[]) => (value || []).join('\n');
+
+/**
+ * Gera um slug único baseado no nome do produto com sufixo aleatório.
+ * Evita colisão com slugs de outros vendedores que usam o mesmo valor padrão.
+ */
+function generateSlugFromProduct(flow: FlowConfig): string {
+  const base = (
+    flow.agent_structured_data?.product_name ||
+    flow.autonomous_product_name ||
+    'atendimento'
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'atendimento';
+
+  const suffix = Math.random().toString(36).slice(2, 8);
+  return `${base}-${suffix}`;
+}
 
 export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   flow,
@@ -137,11 +162,25 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [missingInfo, setMissingInfo] = useState<string[]>([]);
 
   // Estados do Link Público e Publicação (Etapa 4)
-  const [publicSlug, setPublicSlug] = useState<string>(flow.public_slug || 'atendimento-oficial');
+  const [publicSlug, setPublicSlug] = useState<string>(
+    flow.public_slug || generateSlugFromProduct(flow)
+  );
   const [publishedStatus, setPublishedStatus] = useState<'active' | 'paused' | 'unpublished'>(
     flow.published_status || 'active'
   );
   const [copiedLink, setCopiedLink] = useState(false);
+  const [slugError, setSlugError] = useState<string | null>(null);
+
+  // Se o slug vier vazio ou for o valor padrão antigo, gera um único baseado no produto.
+  // Isso evita colisão com o slug "meu-atendimento" de outro vendedor.
+  useEffect(() => {
+    const isDefaultOrEmpty = !publicSlug || publicSlug === 'meu-atendimento' || publicSlug === 'atendimento-oficial';
+    if (isDefaultOrEmpty && (flow.agent_structured_data?.product_name || flow.autonomous_product_name)) {
+      const generated = generateSlugFromProduct(flow);
+      setPublicSlug(generated);
+      onUpdateFlow({ ...flow, public_slug: generated });
+    }
+  }, [flow.agent_structured_data?.product_name, flow.autonomous_product_name, publicSlug, flow, onUpdateFlow]);
 
   // Estados de publicação real (Pacote 1)
   const [publishError, setPublishError] = useState<string | null>(null);
@@ -181,6 +220,15 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     };
   }, [publicSlug]);
 
+  // Restaura o estado de ativação quando o flow indica que já está publicado
+  // (evita que o botão volte para "ATIVAR E PUBLICAR" ao trocar de aba).
+  useEffect(() => {
+    if (flow.published_status === 'active' && !activationSuccess) {
+      setActivationSuccess(true);
+      setPublishedStatus('active');
+    }
+  }, [flow.published_status, activationSuccess]);
+
   const handleCopyLink = () => {
     const fullUrl = `${window.location.origin}/c/${publicSlug}`;
     if (navigator.clipboard) {
@@ -193,6 +241,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const handleSlugChange = (raw: string) => {
     const clean = raw.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
     setPublicSlug(clean);
+    setSlugError(null); // Limpa erro assim que o usuário começa a digitar
     onUpdateFlow({
       ...flow,
       public_slug: clean,
@@ -206,20 +255,6 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [activationSuccess, setActivationSuccess] = useState(false);
 
   // Estados de Pagamentos e Pix Manual (Etapa 5) — 3 modos de checkout
-  type CheckoutMode = 'pix_manual' | 'external_link' | 'integrated';
-  type WebhookProvider =
-    | 'generic'
-    | 'kiwify'
-    | 'kirvano'
-    | 'mercadopago'
-    | 'stripe'
-    | 'hotmart'
-    | 'eduzz'
-    | 'monetizze'
-    | 'braip'
-    | 'ticto'
-    | 'herospark'
-    | 'cakto';
   const primaryWebhookProviders: WebhookProvider[] = [
     'hotmart',
     'kiwify',
@@ -329,17 +364,47 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     };
   }, [userId, publicSlug]);
 
+  /**
+   * REIDRATAÇÃO do checkout (bug de reload).
+   *
+   * A config do servidor chega DEPOIS do primeiro render. Sem este efeito, os
+   * `useState` de checkout continuariam com os valores do `defaultFlow` local e
+   * a aba "Checkout e Pagamentos" apareceria vazia após o reload.
+   *
+   * Só reescreve o estado quando o `payment_config` realmente muda (identidade
+   * do objeto), preservando o que o usuário estiver digitando.
+   */
   useEffect(() => {
     const paymentConfig = flow.payment_config;
     if (!paymentConfig) return;
-    if (paymentConfig.defaultMethod) setCheckoutMode(paymentConfig.defaultMethod as CheckoutMode);
-    if (paymentConfig.integratedProvider?.provider) {
-      setWebhookProvider(paymentConfig.integratedProvider.provider as WebhookProvider);
-    }
-  }, [
-    flow.payment_config?.defaultMethod,
-    flow.payment_config?.integratedProvider?.provider,
-  ]);
+    const next = buildCheckoutState(paymentConfig);
+    setCheckoutMode(next.checkoutMode);
+    setEnablePix(next.enablePix);
+    setPixKeyType(next.pixKeyType);
+    setPixKeyValue(next.pixKeyValue);
+    setPixReceiverName(next.pixReceiverName);
+    setPixBankName(next.pixBankName);
+    setAllowProofUpload(next.allowProofUpload);
+    setDeliveryType(next.deliveryType);
+    setDeliveryFileUrl(next.deliveryFileUrl);
+    setDeliveryFileName(next.deliveryFileName);
+    setDeliveryExternalUrl(next.deliveryExternalUrl);
+    setDeliveryInstructions(next.deliveryInstructions);
+    setWebhookProvider(next.webhookProvider);
+  }, [flow.payment_config]);
+
+  /**
+   * REIDRATAÇÃO do link público.
+   *
+   * O slug nasce de um valor ALEATÓRIO (`generateSlugFromProduct`) enquanto a
+   * config do servidor não chega. Sem sincronizar, o painel continuaria
+   * exibindo (e publicando) o slug aleatório em vez do slug real do vendedor.
+   */
+  useEffect(() => {
+    const serverSlug = flow.public_slug;
+    if (!serverSlug) return;
+    setPublicSlug((current) => (current === serverSlug ? current : serverSlug));
+  }, [flow.public_slug]);
 
   useEffect(() => {
     if (!isWaitingForProviderTest || !userId || !publicSlug) return;
@@ -610,7 +675,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
-      throw new Error(data.error || 'Não foi possível publicar o atendimento.');
+      // `cause` não existe no lib ES2020 — atribuição manual.
+      const publishError = new Error(
+        data.error || 'Não foi possível publicar o atendimento.'
+      ) as Error & { cause?: unknown };
+      publishError.cause = data.storageErrors;
+      throw publishError;
     }
 
     setPublishBackend(data.backend || null);
@@ -735,10 +805,19 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         setTimeout(() => setAutonomousSaveSuccess(false), 3000);
       }
     } catch (err: any) {
+      const storageErrors = err?.cause;
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      let fullMessage = errorMessage;
+      if (storageErrors) {
+        const parts: string[] = [];
+        if (storageErrors.supabase) parts.push(`Supabase: ${storageErrors.supabase}`);
+        if (storageErrors.blob) parts.push(`Vercel Blob: ${storageErrors.blob}`);
+        if (parts.length > 0) fullMessage += ` (${parts.join(' | ')})`;
+      }
       if (activateNow) {
-        setPublishError(err.message || 'Erro ao ativar o atendimento.');
+        setPublishError(fullMessage);
       } else {
-        setDraftError(err.message || 'Erro ao salvar configurações autônomas');
+        setDraftError(fullMessage);
       }
     } finally {
       setIsSavingAutonomous(false);
@@ -776,9 +855,16 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       setActivationSuccess(true);
       setTimeout(() => setActivationSuccess(false), 3000);
     } catch (error) {
-      setPublishError(
-        error instanceof Error ? error.message : 'Não foi possível salvar o checkout.'
-      );
+      const storageErrors = (error as any)?.cause;
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      let fullMessage = errorMessage;
+      if (storageErrors) {
+        const parts: string[] = [];
+        if (storageErrors.supabase) parts.push(`Supabase: ${storageErrors.supabase}`);
+        if (storageErrors.blob) parts.push(`Vercel Blob: ${storageErrors.blob}`);
+        if (parts.length > 0) fullMessage += ` (${parts.join(' | ')})`;
+      }
+      setPublishError(fullMessage);
     } finally {
       setIsSavingAutonomous(false);
     }
@@ -2293,6 +2379,68 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                     Checkout salvo e atendimento publicado com sucesso.
                   </div>
                 )}
+                {/* Campo para escolher o slug do link público */}
+                <div className="border border-[#262626] rounded-xl p-3 bg-black/30 mb-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold text-gray-300">
+                      Identificador do link (slug)
+                    </label>
+                    <span className={`text-[10px] ${slugError ? 'text-red-400' : 'text-gray-500'}`}>
+                      {slugError ? slugError : ''}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={publicSlug}
+                      onChange={(e) => {
+                        const clean = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+                        setPublicSlug(clean);
+                        setSlugError(null);
+                      }}
+                      placeholder="ex: receitas-natal"
+                      className="w-full min-w-0 px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-gray-200 font-mono focus:outline-none focus:border-[#00FF00]"
+                    />
+                    <span className="text-[10px] text-gray-500 shrink-0">
+                      x1ghost.com/c/
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Escolha um identificador único. Se já estiver em uso, tente outro nome.
+                  </p>
+                </div>
+
+                {/* Link público do atendimento */}
+                <div className="border border-[#262626] rounded-xl p-3 bg-black/30">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold text-gray-300">
+                      Link público do atendimento (colo no anúncio)
+                    </label>
+                    <span className={`text-[10px] ${copiedLink ? 'text-[#00FF00]' : 'text-gray-500'}`}>
+                      {copiedLink ? 'Copiado!' : ''}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${window.location.origin}/c/${publicSlug}`}
+                      className="w-full min-w-0 px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-gray-200 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      disabled={copiedLink}
+                      className="shrink-0 rounded-xl border border-[#333] px-3 py-2 text-xs font-bold text-gray-200 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {copiedLink ? 'Copiado' : 'Copiar'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Este é o link que o cliente acessa ao clicar no seu anúncio. Ele abre o chat com interface WhatsApp.
+                  </p>
+                </div>
+
                 <div className="flex justify-center border-t border-[#1a1a1a] pt-4">
                   <button
                     type="button"

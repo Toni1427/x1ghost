@@ -15,6 +15,7 @@ import {
   getChatSimulatorStorageKey,
   loadChatSimulatorSession,
   saveChatSimulatorSession,
+  clearChatSimulatorSession,
 } from '../../lib/chatSimulatorSession';
 import {
   getOrCreateBuyerSession,
@@ -72,6 +73,34 @@ interface ChatContainerProps {
   onSubscriptionBlocked?: () => void;
   onUpdateFlow?: (flow: FlowConfig) => void;
   onOpenProfileSettings?: () => void;
+  /**
+   * Indica que a configuração remota (servidor) já foi aplicada ao flow.
+   *
+   * Sem isso, o simulador não consegue distinguir "a config acabou de chegar
+   * do servidor" (não deve limpar a conversa) de "o vendedor mudou a config"
+   * (deve reiniciar o simulador). Era exatamente isso que zerava a conversa do
+   * simulador a cada reload da página.
+   */
+  remoteConfigLoaded?: boolean;
+}
+
+/**
+ * Assinatura do flow que afeta o que o simulador renderiza.
+ * Quando ela muda DEPOIS da config remota ser aplicada, o simulador reinicia.
+ */
+function buildSimulatorFlowSignature(flow: FlowConfig): string {
+  return [
+    flow.id,
+    flow.startNodeId,
+    flow.public_slug || '',
+    flow.mode,
+    flow.autonomous_checkout_link || '',
+    flow.payment_config?.defaultMethod || '',
+    flow.payment_config?.externalLink?.url || '',
+    flow.payment_config?.integratedProvider?.provider || '',
+    flow.agent_version || 0,
+    flow.agent_active_config?.version || 0,
+  ].join('|');
 }
 
 export const ChatContainer: React.FC<ChatContainerProps> = ({
@@ -84,6 +113,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   onSubscriptionBlocked,
   onUpdateFlow,
   onOpenProfileSettings,
+  remoteConfigLoaded = false,
 }) => {
   const t = UI_TEXT[language] || UI_TEXT.pt;
   const utms = useRef(getUtmParams()).current;
@@ -249,6 +279,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         }));
         setMessages(restored);
         setCurrentNodeId(null);
+        // BUG DE RELOAD: sem restaurar `hasStarted`, a conversa voltava do
+        // início (a tela mostrava apenas o botão "INICIAR ATENDIMENTO").
+        setHasStarted(true);
       }
     }
   }, [isPublicView, publicSlug, language]);
@@ -275,6 +308,57 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     messages,
     simulatorStorageKey,
   ]);
+
+  /**
+   * Quando o flow é atualizado DEPOIS da config remota ser aplicada (ex.: após
+   * publicar), reinicia o simulador para carregar a nova configuração
+   * imediatamente, sem precisar recarregar a página.
+   *
+   * BUG DE RELOAD: antes, este efeito rodava já no primeiro render e limpava a
+   * sessão salva — a conversa do simulador voltava do início a cada reload.
+   * Agora a sessão só é limpa quando a config muda DEPOIS de carregada.
+   */
+  const remoteConfigAppliedRef = useRef(false);
+  const simulatorFlowSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isPublicView) return;
+
+    const signature = buildSimulatorFlowSignature(flow);
+    const justAppliedRemoteConfig = remoteConfigLoaded && !remoteConfigAppliedRef.current;
+    remoteConfigAppliedRef.current = remoteConfigLoaded;
+
+    if (!remoteConfigLoaded || justAppliedRemoteConfig) {
+      // Ainda não há config do servidor (ou ela acabou de chegar):
+      // guarda a assinatura como referência e PRESERVA a conversa restaurada.
+      simulatorFlowSignatureRef.current = signature;
+      return;
+    }
+
+    const previousSignature = simulatorFlowSignatureRef.current;
+    simulatorFlowSignatureRef.current = signature;
+    if (previousSignature === null || previousSignature === signature) return;
+
+    clearChatSimulatorSession(simulatorStorageKey);
+    setHasStarted(false);
+    setActiveOrder(null);
+    setCheckoutOfferData(null);
+    setCheckoutError(null);
+    setMessages([]);
+    setCurrentNodeId(flow.startNodeId);
+  }, [
+    // Só reinicia o simulador quando algo que afeta a conversa muda de verdade.
+    // Evita re-inicialização (e saudação duplicada) ao apenas trocar de aba.
+    flow.public_slug,
+    flow.autonomous_checkout_link,
+    flow.payment_config?.defaultMethod,
+    flow.payment_config?.externalLink?.url,
+    flow.agent_structured_data?.product_name,
+    flow.agent_structured_data?.pricing?.cash_price,
+    flow.startNodeId,
+    isPublicView,
+    simulatorStorageKey,
+]);
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     if (lastMessageRef.current) {

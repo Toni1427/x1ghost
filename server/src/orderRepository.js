@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { createClient } from '@supabase/supabase-js';
 import { put, list } from '@vercel/blob';
+import { allowedDurableBackends } from './testIsolation.js';
+import { withRetry } from './retry.js';
 
 /**
  * Persistência durável de PEDIDOS (Pacote 2).
@@ -44,14 +46,17 @@ export function getOrderStorageConfig() {
   const supabaseUrl = env('SUPABASE_URL', 'VITE_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
   const supabaseKey = env('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
   const blobToken = env('BLOB_READ_WRITE_TOKEN');
+  const allowed = allowedDurableBackends();
 
   return {
     supabaseUrl,
     supabaseKey,
     blobToken,
-    hasSupabase: Boolean(supabaseUrl && supabaseKey),
-    hasBlob: Boolean(blobToken),
-    durable: Boolean((supabaseUrl && supabaseKey) || blobToken),
+    hasSupabase: allowed.supabase && Boolean(supabaseUrl && supabaseKey),
+    hasBlob: allowed.blob && Boolean(blobToken),
+    durable:
+      (allowed.supabase && Boolean(supabaseUrl && supabaseKey)) ||
+      (allowed.blob && Boolean(blobToken)),
   };
 }
 
@@ -132,9 +137,10 @@ async function persistToSupabase(order) {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, skipped: true, reason: 'Supabase não configurado.' };
 
-  const { error } = await supabase
-    .from(ORDERS_TABLE)
-    .upsert(orderRow(order), { onConflict: 'id' });
+  const { error } = await withRetry(
+    () => supabase.from(ORDERS_TABLE).upsert(orderRow(order), { onConflict: 'id' }),
+    { label: 'orderRepository.persistToSupabase' }
+  );
 
   if (error) return { ok: false, reason: `Supabase: ${error.message}` };
   return { ok: true, backend: 'supabase' };
@@ -149,15 +155,21 @@ async function loadFromSupabase(ref) {
     .select('payload')
     .limit(1);
 
-  const byId = await base.eq('id', ref).maybeSingle();
+  const byId = await withRetry(() => base.eq('id', ref).maybeSingle(), {
+    label: 'orderRepository.loadFromSupabase.id',
+  });
   if (byId.error) return { ok: false, reason: `Supabase: ${byId.error.message}` };
   if (byId.data?.payload) return { ok: true, backend: 'supabase', order: byId.data.payload };
 
-  const byPublic = await supabase
-    .from(ORDERS_TABLE)
-    .select('payload')
-    .eq('public_id', ref)
-    .maybeSingle();
+  const byPublic = await withRetry(
+    () =>
+      supabase
+        .from(ORDERS_TABLE)
+        .select('payload')
+        .eq('public_id', ref)
+        .maybeSingle(),
+    { label: 'orderRepository.loadFromSupabase.publicId' }
+  );
   if (byPublic.error) return { ok: false, reason: `Supabase: ${byPublic.error.message}` };
   if (byPublic.data?.payload) return { ok: true, backend: 'supabase', order: byPublic.data.payload };
 
@@ -168,12 +180,16 @@ async function listFromSupabase(sellerId) {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, skipped: true, reason: 'Supabase não configurado.' };
 
-  const { data, error } = await supabase
-    .from(ORDERS_TABLE)
-    .select('payload')
-    .eq('seller_id', sellerId)
-    .order('created_at', { ascending: false })
-    .limit(500);
+  const { data, error } = await withRetry(
+    () =>
+      supabase
+        .from(ORDERS_TABLE)
+        .select('payload')
+        .eq('seller_id', sellerId)
+        .order('created_at', { ascending: false })
+        .limit(500),
+    { label: 'orderRepository.listFromSupabase' }
+  );
 
   if (error) return { ok: false, reason: `Supabase: ${error.message}` };
   return { ok: true, backend: 'supabase', orders: (data || []).map((row) => row.payload) };

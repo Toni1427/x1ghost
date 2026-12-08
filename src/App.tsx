@@ -37,6 +37,26 @@ const CLERK_PUBLISHABLE_KEY =
   (import.meta.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY as string) ||
   '';
 
+/**
+ * Gera um slug único baseado no nome do produto com sufixo aleatório.
+ * Evita colisão com slugs de outros vendedores que usam o mesmo valor padrão.
+ */
+function generateUniqueSlug(flow: FlowConfig): string {
+  const base = (
+    flow.agent_structured_data?.product_name ||
+    flow.autonomous_product_name ||
+    'atendimento'
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'atendimento';
+
+  const suffix = Math.random().toString(36).slice(2, 8);
+  return `${base}-${suffix}`;
+}
+
 // ============================================
 // DASHBOARD CONTENT - recebe `user` como prop (NÃO chama useUser)
 // ============================================
@@ -55,6 +75,12 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  /**
+   * Avisa o ChatContainer quando a config remota já foi aplicada ao flow.
+   * Sem esse sinal, o simulador não distingue "config chegou do servidor"
+   * (não deve limpar a conversa) de "vendedor mudou a config" (deve reiniciar).
+   */
+  const [remoteConfigLoaded, setRemoteConfigLoaded] = useState(false);
 
   const publicSlug = flow.public_slug || 'atendimento-oficial';
   const publicLink = typeof window !== 'undefined' ? `${window.location.origin}/c/${publicSlug}` : `/c/${publicSlug}`;
@@ -76,7 +102,11 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
   // Load tenant agent config strictly isolated by Clerk user.id (pulado no dev mode)
   useEffect(() => {
-    if (isDevBypass || !clerkUserId) return;
+    if (isDevBypass || !clerkUserId) {
+      // Em modo dev não existe config remota: o flow local já é a referência.
+      setRemoteConfigLoaded(true);
+      return;
+    }
     const storageKey = `x1_flow_config_${clerkUserId}`;
     const cached = localStorage.getItem(storageKey);
     if (cached) {
@@ -95,6 +125,16 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
       .then((data) => {
         if (data) {
           setFlow((prev) => {
+            // Base do slug: config salva no servidor + estado local.
+            // (Não pode referenciar `merged` aqui — ainda não foi declarado.)
+            const slugSource: FlowConfig = {
+              ...prev,
+              ...(data.flow || {}),
+              agent_structured_data:
+                data.structured_data ||
+                data.flow?.agent_structured_data ||
+                prev.agent_structured_data,
+            };
             const merged: FlowConfig = {
               ...prev,
               mode: data.mode || prev.mode || 'autonomous',
@@ -111,13 +151,23 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 data.active_config ||
                 data.flow?.agent_active_config ||
                 prev.agent_active_config,
+              // Garante que o slug publicado seja preservado (não volta para padrão vazio)
+              public_slug:
+                data.flow?.public_slug ||
+                data.public_slug ||
+                prev.public_slug ||
+                generateUniqueSlug(slugSource),
             };
             localStorage.setItem(storageKey, JSON.stringify(merged));
             return merged;
           });
         }
+        setRemoteConfigLoaded(true);
       })
-      .catch((err) => console.warn('[App] Error fetching agent config:', err));
+      .catch((err) => {
+        console.warn('[App] Error fetching agent config:', err);
+        setRemoteConfigLoaded(true);
+      });
   }, [clerkUserId, isDevBypass]);
 
   const handleUpdateFlow = (updated: FlowConfig) => {
@@ -417,6 +467,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 onSubscriptionBlocked={() => setIsServerBlocked(true)}
                 onUpdateFlow={setFlow}
                 onOpenProfileSettings={() => setIsProfileModalOpen(true)}
+                remoteConfigLoaded={remoteConfigLoaded}
               />
             </div>
           </div>

@@ -5,6 +5,7 @@ import {
   getFromMemory,
   normalizeSlug,
 } from '../../server/src/publicationStore.js';
+import { isSellerConfigReservedSlug } from '../../server/src/sellerConfigStore.js';
 
 /**
  * Registro em memória do atendimento publicado.
@@ -118,6 +119,15 @@ export default async function handler(req, res) {
   }
 
   const slug = normalizeSlug(rawSlug);
+
+  // Slugs reservados guardam a CONFIG do vendedor e nunca são atendimentos públicos.
+  if (isSellerConfigReservedSlug(slug)) {
+    return res.status(404).json({
+      success: false,
+      status: 'not_found',
+      error: 'Atendimento não encontrado. Verifique o link digitado.',
+    });
+  }
 
   try {
     let attendance = getFromMemory(slug);

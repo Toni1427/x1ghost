@@ -22,7 +22,7 @@ export const defaultFlow: FlowConfig = {
       es: 'en línea',
     },
   },
-  public_slug: 'meu-atendimento',
+  public_slug: '',
   published_status: 'active',
   startNodeId: 'node_1_greeting_audio',
   nodes: {

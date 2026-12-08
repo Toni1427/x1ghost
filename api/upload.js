@@ -1,5 +1,5 @@
 import { put } from '@vercel/blob';
-import { uploadToSupabaseStorage, getSupabaseStorageConfig } from '../../server/src/supabaseStorage.js';
+import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets } from '../../server/src/supabaseStorage.js';
 
 /**
  * Upload de arquivos (áudio, imagem, PDF) para o funil.
@@ -7,14 +7,13 @@ import { uploadToSupabaseStorage, getSupabaseStorageConfig } from '../../server/
  * Prioridade:
  *   1. Supabase Storage (quando SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY configurados) — produção.
  *   2. Vercel Blob (quando BLOB_READ_WRITE_TOKEN configurado) — produção/fallback.
- *   3. Memória (Map) — desenvolvimento/local, sem token. O URL retornado é um
- *      blob: URL local que funciona apenas na sessão atual do navegador.
+ *   3. Memória (Map) — desenvolvimento/local, sem token.
  *
  * Nunca grava no sistema de arquivos local do servidor (Vercel é serverless).
  * Nunca falha silenciosamente.
  */
 
-const memoryStore = new Map(); // pathname -> { url, buffer, contentType, filename, size }
+const memoryStore = new Map();
 
 export const config = {
   api: {
@@ -70,6 +69,10 @@ export default async function handler(req, res) {
 
     // 1. Supabase Storage (prioridade em produção)
     if (supabaseCfg.hasSupabase) {
+      // Garante que os buckets existam antes de tentar enviar
+      const bucketsResult = await ensureBuckets();
+      console.log('[Upload] ensureBuckets:', bucketsResult);
+
       try {
         const uploaded = await uploadToSupabaseStorage({
           bucket: folder,
@@ -114,7 +117,6 @@ export default async function handler(req, res) {
     }
 
     // Fallback para desenvolvimento sem BLOB_READ_WRITE_TOKEN.
-    // Cria um blob: URL local que funciona no navegador atual.
     const blob = new Blob([buffer], { type: putOptions.contentType });
     const localUrl = URL.createObjectURL(blob);
     memoryStore.set(pathname, {

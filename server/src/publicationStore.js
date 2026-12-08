@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { createClient } from '@supabase/supabase-js';
 import { put, list, del } from '@vercel/blob';
+import { allowedDurableBackends } from './testIsolation.js';
+import { withRetry } from './retry.js';
 
 /**
  * Camada de persistência do ATENDIMENTO PÚBLICO (link /c/:slug).
@@ -48,14 +50,15 @@ export function getStorageConfig() {
   const supabaseUrl = env('SUPABASE_URL', 'VITE_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
   const supabaseKey = env('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
   const blobToken = env('BLOB_READ_WRITE_TOKEN');
+  const allowed = allowedDurableBackends();
 
   return {
     supabaseUrl,
     supabaseKey,
     blobToken,
-    hasSupabase: Boolean(supabaseUrl && supabaseKey),
-    hasBlob: Boolean(blobToken),
-    durable: Boolean((supabaseUrl && supabaseKey) || blobToken),
+    hasSupabase: allowed.supabase && Boolean(supabaseUrl && supabaseKey),
+    hasBlob: allowed.blob && Boolean(blobToken),
+    durable: allowed.supabase && Boolean(supabaseUrl && supabaseKey) || (allowed.blob && Boolean(blobToken)),
   };
 }
 
@@ -156,16 +159,20 @@ async function saveToSupabase(snapshot) {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, skipped: true, reason: 'Supabase não configurado.' };
 
-  const { error } = await supabase.from(TABLE).upsert(
-    {
-      slug: snapshot.slug,
-      seller_id: snapshot.seller_id,
-      status: snapshot.status,
-      mode: snapshot.mode,
-      payload: snapshot,
-      updated_at: snapshot.updated_at,
-    },
-    { onConflict: 'slug' }
+  const { error } = await withRetry(
+    () =>
+      supabase.from(TABLE).upsert(
+        {
+          slug: snapshot.slug,
+          seller_id: snapshot.seller_id,
+          status: snapshot.status,
+          mode: snapshot.mode,
+          payload: snapshot,
+          updated_at: snapshot.updated_at,
+        },
+        { onConflict: 'slug' }
+      ),
+    { label: 'publicationStore.saveToSupabase' }
   );
 
   if (error) {
@@ -178,11 +185,15 @@ async function loadFromSupabase(slug) {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, skipped: true, reason: 'Supabase não configurado.' };
 
-  const { data, error } = await supabase
-    .from(TABLE)
-    .select('slug,status,mode,seller_id,payload,updated_at')
-    .eq('slug', slug)
-    .maybeSingle();
+  const { data, error } = await withRetry(
+    () =>
+      supabase
+        .from(TABLE)
+        .select('slug,status,mode,seller_id,payload,updated_at')
+        .eq('slug', slug)
+        .maybeSingle(),
+    { label: 'publicationStore.loadFromSupabase' }
+  );
 
   if (error) {
     return { ok: false, reason: `Supabase: ${error.message}` };
@@ -291,31 +302,38 @@ export async function savePublication(snapshot) {
   const warnings = [];
   const cfg = getStorageConfig();
 
+  let supabaseResult = null;
+  let blobResult = null;
+
   if (cfg.hasSupabase) {
-    const result = await saveToSupabase(normalized);
-    if (result.ok) {
+    supabaseResult = await saveToSupabase(normalized);
+    if (supabaseResult.ok) {
       registerInMemory(normalized.slug, normalized);
-      return { backend: result.backend, warnings };
+      return { backend: supabaseResult.backend, warnings };
     }
-    warnings.push(result.reason);
+    warnings.push(`Supabase: ${supabaseResult.reason}`);
   }
 
   if (cfg.hasBlob) {
-    const result = await saveToBlob(normalized);
-    if (result.ok) {
+    blobResult = await saveToBlob(normalized);
+    if (blobResult.ok) {
       registerInMemory(normalized.slug, normalized);
-      return { backend: result.backend, warnings };
+      return { backend: blobResult.backend, warnings };
     }
-    warnings.push(result.reason);
+    warnings.push(`Vercel Blob: ${blobResult.reason}`);
   }
 
   if (isProduction()) {
     const err = new Error(
       warnings.length > 0
-        ? `Não foi possível publicar: ${warnings.join(' | ')}`
+        ? `Falha na publicação: ${warnings.join(' | ')}`
         : PUBLISH_STORAGE_NOT_CONFIGURED
     );
     err.statusCode = 503;
+    err.storageErrors = {
+      supabase: supabaseResult?.reason || null,
+      blob: blobResult?.reason || null,
+    };
     throw err;
   }
 

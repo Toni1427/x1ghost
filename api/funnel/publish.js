@@ -12,6 +12,7 @@ import {
   getStorageConfig,
   getStorageStatus,
 } from '../../server/src/publicationStore.js';
+import { isSellerConfigReservedSlug } from '../../server/src/sellerConfigStore.js';
 
 const SUPPORTED_LANGUAGES = ['pt', 'en', 'es'];
 
@@ -336,6 +337,12 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: 'Informe ?slug= para consultar um atendimento.' });
     }
 
+    // Slugs reservados guardam a CONFIG do vendedor (fallback do store durável)
+    // e nunca podem ser servidos como link público.
+    if (isSellerConfigReservedSlug(rawSlug)) {
+      return res.status(404).json({ success: false, error: 'Atendimento não encontrado.' });
+    }
+
     try {
       const { publication, backend, warnings } = await loadPublication(rawSlug);
       if (!publication) {
@@ -392,6 +399,13 @@ export default async function handler(req, res) {
     const slugCheck = validateSlug(req.body?.slug || flow?.public_slug);
     if (!slugCheck.valid) {
       return res.status(400).json({ success: false, error: slugCheck.error });
+    }
+
+    if (isSellerConfigReservedSlug(slugCheck.slug)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Esse endereço é reservado pelo sistema. Escolha outro link público.',
+      });
     }
 
     if (!['active', 'paused', 'unpublished'].includes(status)) {
@@ -467,6 +481,7 @@ export default async function handler(req, res) {
         statusCode === 503
           ? err.message
           : err.message || 'Não foi possível publicar o atendimento.',
+      storageErrors: err?.storageErrors || null,
     });
   }
 }

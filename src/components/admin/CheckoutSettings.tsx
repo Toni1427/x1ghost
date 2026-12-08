@@ -36,7 +36,7 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
           .maybeSingle();
         if (cancelled) return;
         if (error) {
-          setSettingsSavedMessage('Não foi possível carregar os pixels salvos.');
+          setSettingsSavedMessage(`Erro ao carregar pixels: ${error.message}`);
           return;
         }
         if (data) {

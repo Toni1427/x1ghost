@@ -30,7 +30,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [phone, setPhone] = useState('');
   const [step, setStep] = useState<'details' | 'iframe'>('details');
 
+  // Modo link externo: não mostra modal de dados, abre diretamente o link Kiwify
+  const isExternalLink = checkoutUrl && provider !== 'integrated';
+
   if (!isOpen) return null;
+
+  // Se for link externo, abrir diretamente e fechar o modal
+  if (isExternalLink) {
+    const finalUrl = buildCheckoutUrl(checkoutUrl, { name, email, phone, orderId }, utms, language, provider);
+    // Usar setTimeout para permitir que o React termine o render antes de abrir
+    if (typeof window !== 'undefined' && !window.__x1ExternalCheckoutOpened) {
+      window.__x1ExternalCheckoutOpened = true;
+      setTimeout(() => {
+        window.open(finalUrl, '_blank');
+        window.__x1ExternalCheckoutOpened = false;
+        onClose();
+      }, 0);
+    }
+    return null;
+  }
 
   const finalUrl = buildCheckoutUrl(checkoutUrl, { name, email, phone, orderId }, utms, language, provider);
 
