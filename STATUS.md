@@ -1,73 +1,84 @@
 # 📌 STATUS DO PROJETO — X1 GHOST (E:\kraque)
 
-> **Última atualização:** 08/12/2026 — diagnóstico do BUG DE RELOAD (causa raiz encontrada) + 4 bugs críticos corrigidos.
+> **Última atualização:** 08/12/2026 — BUG DE RELOAD **CORRIGIDO E PUBLICADO** em produção.
 > **Propósito deste arquivo:** memória permanente. Ao retomar os trabalhos, LER ISTO PRIMEIRO.
 >
 > ⚠️ O caminho mudou: o projeto está em **`E:\kraque`** (o `D:\kraque` não existe mais — disco substituído).
 
-## 🚨 DIAGNÓSTICO 08/12/2026 — BUG DE RELOAD: CAUSA RAIZ CONFIRMADA
+## ✅ BUG DE RELOAD — CAUSA RAIZ ENCONTRADA, CORRIGIDA E NO AR (08/12/2026)
 
 ### Bug #1 — A config do vendedor estourava o limite do Clerk e era perdida (prioridade máxima)
-**Causa raiz:** `api/agent/config.js` grava a config inteira em `public_metadata.agentConfig` do Clerk.
+**Causa raiz:** `api/agent/config.js` gravava a config inteira em `public_metadata.agentConfig` do Clerk.
 **Limite do Clerk (medido empiricamente neste projeto): 8.192 bytes** (8 KB) — vale para `public_metadata` E `private_metadata`.
 - `GET /v1/users/{id}/metadata` → 8.047 bytes = **OK** · 8.247 bytes = **422 "exceeds the maximum allowed size of 8192 bytes"**.
-- A config do dono estava em **7.913 bytes** (só 279 bytes de folga). O `flow.nodes` (funil inteiro, ~4 KB) é inútil no modo `autonomous`.
+- A config do dono estava em **7.897 bytes** (só 295 bytes de folga). O `flow.nodes` (funil inteiro, ~4 KB) é inútil no modo `autonomous`.
 - Quando o payload passa de 8 KB, o PATCH no Clerk falha com **422** → o `catch` só fazia `console.warn` → a API respondia **200 "success"** → o painel dizia "salvo!" → **nada era gravado**.
 - No reload, o GET lia o Clerk (config antiga, **sem `payment_config`**) → **aba Checkout e Pagamentos vazia**. O `memoryCache` da lambda quente mascarava o problema por alguns minutos.
-- Assinatura confirmada: o `agentConfig` salvo no Clerk hoje **não tem** `payment_config`, `agent_structured_data` nem `agent_additional_instructions` — exatamente as escritas que bateram no limite.
-- **Fix aplicado:** store durável novo (`server/src/sellerConfigStore.js`) no Supabase + Clerk virou só espelho enxuto; e a API **não mente mais** — se não gravou, devolve erro.
+- **Agravante descoberto depois:** `CLERK_SECRET_KEY` **NÃO está** no ambiente de produção da Vercel → o GET da config em produção devolvia a config VAZIA → o painel do dono mostrava o flow default → ao clicar em "Publicar" ele publicava **o flow default no slug errado**.
+
+**Fix aplicado e publicado:**
+- `server/src/sellerConfigStore.js` (novo) — store durável da config no Supabase (`seller_configs` → fallback `public_attendances` com slug reservado `seller-config-<userId>`).
+- `api/agent/config.js` — GET/POST usam o store durável; o Clerk virou **espelho enxuto** (sem `nodes`/`media_library`, reduzido até caber em 8 KB) e **falha de gravação virou erro de verdade (503)** em vez de mentira.
+- Config do dono **reconstruída e semeada** no store (`tools/seed-seller-config.mjs`) a partir da última publicação real (`legado-do-natal`): Kiwify `https://pay.kiwify.com.br/PEkfmo3`, modo `external_link`, "O Legado do Natal — 100 Receitas Vintage", R$ 27,00.
 
 ### Bug #2 — A suíte de testes escrevia no Supabase de PRODUÇÃO
 - `publicationStore.js`/`orderRepository.js` importam `dotenv/config` → carregam o `.env` real (SUPABASE de produção).
-- `tests/pacote1.test.js` e `tests/etapa5.test.js` chamam `savePublication()` sem isolar o storage → gravavam `public_attendances`.
-- Resultado observado na produção: linha `meu-atendimento | seller_id: test-seller | "Produto Teste" | R$ 1,00` — **o link público servia dados de teste**. Em 08/12 a produção servia `Produto Teste` em `x1ghost.com/c/meu-atendimento`.
-- **Fix aplicado:** os stores recusam backend durável quando `NODE_TEST_CONTEXT` está setado (rodando sob `node --test`).
+- **Descoberta crítica:** o `NODE_TEST_CONTEXT` só é definido pelo runner `node --test`. O script antigo rodava cada arquivo direto (`node tests/x.test.js`) → **a guard não existia**. Agora `npm test` usa `node --test` **e** a detecção também olha o `process.argv[1]` (defesa em profundidade).
+- Resultado observado na produção: linhas `meu-atendimento | test-seller`, `pacote1-*`, `seller-config-seller_*` e um **republish** de `legado-do-natal`. Tudo limpo em 08/12.
+- **Fix aplicado:** `server/src/testIsolation.js` (novo) + guard nos stores → **testes nunca mais tocam produção** (verificado: rodei a suíte e conferi o banco).
 
 ### Bug #3 — "Salvar Checkout e Publicar" quebrava com 503 em produção
 Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Vercel Blob: This store has been suspended` → POST `/api/funnel/publish` → 503.
 - O **Blob está suspenso** (escrita bloqueada; `head`/`list` funcionam, `put` falha).
-- O **Supabase falhava de forma intermitente a partir da Vercel** (`fetch failed`), embora funcione da máquina local (8/8 requests OK).
-- **Fix aplicado:** retry com backoff nas operações Supabase + o diagnóstico agora mostra o backend real.
+- O **Supabase falhava de forma intermitente a partir da Vercel** (`fetch failed`), embora funcione da máquina local.
+- **Fix aplicado:** `server/src/retry.js` (novo) — retry com backoff nas operações Supabase.
 
 ### Bug #4 — FlowBuilder não reidratava o estado ao carregar a config
-- Os `useState` inicializam com `defaultFlow` no mount; a config do servidor chega **depois** (async).
-- Só `defaultMethod` e `integratedProvider.provider` eram sincronizados (useEffect L333-343). Pix (chave/recebedor/banco/comprovante), entrega (tipo/arquivo/url/instruções) e **`public_slug`** NÃO eram → ao recarregar, o painel mostrava campos vazios e o **slug errado** (risco de publicar no slug errado).
-- **Fix aplicado:** reidratação completa via `src/lib/checkoutState.ts` (função pura, com teste).
+- Os `useState` inicializavam com `defaultFlow` no mount; a config do servidor chega **depois** (async).
+- Só `defaultMethod` e `integratedProvider.provider` eram sincronizados. Pix (chave/recebedor/banco/comprovante), entrega (tipo/arquivo/url/instruções) e **`public_slug`** NÃO eram → ao recarregar, o painel mostrava campos vazios e o **slug errado** (risco de publicar no slug errado).
+- **Fix aplicado:** `src/lib/checkoutState.ts` (novo, função pura + 5 testes) + reidratação completa no `FlowBuilder`; o slug público agora sincroniza com o do servidor.
 
-### Bug #5 — Chat do comprador voltava ao início ao recarregar
-- `ChatContainer` restaurava as mensagens do `buyerSession`, mas **não** restaurava `hasStarted` → o bloco `{!hasStarted ? ...}` (L879) escondia a conversa e mostrava "INICIAR ATENDIMENTO".
-- **Fix aplicado:** `hasStarted` volta junto com as mensagens.
+### Bug #5 — Chat voltava ao início ao recarregar
+- **Chat público:** o `ChatContainer` restaurava as mensagens do `buyerSession`, mas **não** restaurava `hasStarted` → o bloco `{!hasStarted ? ...}` escondia a conversa e mostrava "INICIAR ATENDIMENTO".
+- **Simulador do painel:** o efeito "reinicia o simulador quando o flow muda" rodava **já no primeiro render** → limpava a sessão salva a cada reload.
+- **Fix aplicado:** `hasStarted` volta junto com as mensagens; o reinício do simulador só acontece quando a config muda **depois** de carregada (novo sinal `remoteConfigLoaded` no `App.tsx`).
 
-## 🔧 O que foi feito nesta sessão (08/12/2026)
-1. `server/src/testIsolation.js` (novo) + guard nos stores → **testes nunca mais tocam produção**.
-2. `server/src/sellerConfigStore.js` (novo) → config do vendedor durável no Supabase (`seller_configs`), com fallback automático em `public_attendances` (prefixo reservado `seller-config-`) até o dono rodar o SQL.
-3. `api/agent/config.js` → GET/POST usam o store durável; Clerk vira espelho enxuto (sem `nodes`); falha de gravação vira erro de verdade.
-4. `server/src/retry.js` (novo) → retry com backoff para rede instável (Supabase).
-5. `src/lib/checkoutState.ts` (novo) + `FlowBuilder.tsx` → reidratação completa da aba Checkout.
-6. `src/components/chat/ChatContainer.tsx` → restaura `hasStarted` no chat público.
-7. `docs/sql/seller_configs.sql` (novo) → tabela do store de config.
+### Bug #6 — Typecheck quebrado (4 erros)
+`merged` usado antes da declaração (App.tsx), `new Error(msg, { cause })` incompatível com lib ES2020 (FlowBuilder) e `clearChatSimulatorSession` sem import (ChatContainer). **Todos corrigidos** — `npm run typecheck` verde.
+
+## 🧪 Estado verificado (08/12/2026, após o deploy)
+- `npm test` → **119 testes, 0 falhas** (21 arquivos).
+- `npm run build` → ✅ verde.
+- `npm run typecheck` → ✅ verde.
+- **Produção (https://x1ghost.com) verificada:**
+  - `GET /api/agent/config` → `hasFlow=True`, `paymentConfig=True`, `defaultMethod=external_link`, `externalLink=https://pay.kiwify.com.br/PEkfmo3`, `public_slug=legado-do-natal`, preço 27,00. ✅
+  - `POST /api/agent/config` (salvar) → 200 e o GET seguinte devolve **tudo** (pix/entrega/provider intactos). ✅
+  - `GET /api/funnel/publish?slug=legado-do-natal` → `backend: "supabase"`, sem warnings. ✅
+  - `GET /api/public/chat?slug=legado-do-natal` → produto, preço, link e `payment_config` corretos. ✅
+  - Slug reservado (`seller-config-*`) → **404** em `/api/funnel/publish` e `/api/public/chat`. ✅
+- **Supabase:** `public_attendances` com 2 linhas — `legado-do-natal` (publicação real) e `seller-config-user_3lni8ueccfgzfqjtoipjm9a6jzc` (config do vendedor). O lixo `meu-atendimento` foi apagado.
 
 ## ⏳ Pendências (ordem)
-1. **Rodar `docs/sql/seller_configs.sql` no Supabase** (SQL Editor → Run) — o fallback em `public_attendances` funciona, mas a tabela própria é o caminho definitivo.
+1. **Rodar `docs/sql/seller_configs.sql` no Supabase** (SQL Editor → Run) — hoje a config usa o fallback em `public_attendances` (funciona, mas a tabela própria é o caminho definitivo). A API avisa isso em cada save.
 2. **Rodar `docs/sql/settings.sql` no Supabase** — a tabela `settings` **NÃO existe** (404 PGRST205) → a aba "Pixels e Rastreamento" não carrega.
-3. **Blob suspenso**: dashboard Vercel → Storage → store `store_9mWglPqGSAq2rx1l` → descobrir o motivo (limite do Hobby). Uploads de PDF/avatar dependem dele; Supabase Storage já é o caminho principal.
-4. **Publicar o fix em produção** (`vercel --prod`) e revalidar: salvar checkout → recarregar → config continua; publicar → link `/c/{slug}` responde.
+3. **Validar com o dono, no navegador:** salvar a aba Checkout → **recarregar a página** → os campos precisam continuar preenchidos; e abrir `/c/legado-do-natal` → conversa não pode voltar ao início.
+4. **Blob suspenso**: dashboard Vercel → Storage → store `store_9mWglPqGSAq2rx1l` → descobrir o motivo (limite do Hobby). Uploads de PDF/avatar dependem dele; Supabase Storage já é o caminho principal.
 5. **Gap MP**: gerar preferência `checkout/preferences` com `external_reference` no backend (venda via chat sem link manual).
 6. **Varredura de segurança multi-tenant**: `x-user-id` + posse do slug em todo endpoint de painel.
 7. **Adaptador Cakto**: implementado + testes verdes; validação REAL pendente.
 8. **Aba Pedidos & Vendas**: coluna e-mail do comprador, ID do gateway, exportar CSV, limpar pedidos de teste.
 
 ## 🗂 Estado da infraestrutura (verificado 08/12/2026)
-- Clerk: `pk_test_Z2FtZS1zd2luZS03ODE3` (instância **test**). `CLERK_SECRET_KEY` **NÃO está** na Vercel — por isso o `public_metadata` não era a fonte confiável da config.
+- Clerk: `pk_test_Z2FtZS1zd2luZS03ODE3` (instância **test**). `CLERK_SECRET_KEY` **NÃO está** na Vercel — por isso o `public_metadata` não era (e não é) a fonte confiável da config.
 - Clerk metadata: **limite de 8 KB** em public/private (medido).
-- Supabase: `ckjlfruahjopkgsoyitu` — tabelas `public_attendances`, `orders`, `order_events`, `webhook_events` **existem**; `settings` **não existe**.
+- Supabase: `ckjlfruahjopkgsoyitu` — `public_attendances`, `orders`, `order_events`, `webhook_events` existem; `settings` **não**; `seller_configs` **ainda não** (fallback ativo).
 - Vercel Blob: store `store_9mWglPqGSAq2rx1l` **suspenso** (escrita bloqueada).
-- Produção: https://x1ghost.com (projeto `kraque`, team `toniels-projects-54ed03b8`, user `toni1427`).
+- Produção: https://x1ghost.com (projeto `kraque`, team `toniels-projects-54ed03b8`).
 - Mercado Pago: webhook real validado (Pix R$1 aprovado, `providerTestPassedAt = 2026-11-15T18:48:01.206Z`).
 
 ## 📁 Estado do git
 - `master`, sem remote (release é local).
-- Commits: `d3a9b52` (16/11) → `dea5c05` (pacote 6) → … → **sessão 08/12** (email Brevo + correções P0).
+- `d3a9b52` (16/11) → **`8280502` (08/12)** — fix do reload + e-mail Brevo + isolamento dos testes.
 
 ## 📌 Contexto do projeto (inalterado)
 - SaaS de chatbot de vendas: chat com visual idêntico ao WhatsApp, IA vendedora **100% autônoma** (modo `autonomous`, sem funil engessado), uploads, persona, fechamento (PDF no chat / checkout externo / Pix manual) e liberação automática pós-pagamento.
@@ -79,19 +90,22 @@ Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Verce
 3. **NÃO mexer em `api/engenharia-reversa.js`** (estabilizado; regra do dono).
 4. Chat web entrega **só texto** da IA (sem voz/áudio de IA); áudio somente se o vendedor subir gravação própria.
 5. Idioma com o dono: **português BR**.
-6. **Testes nunca tocam armazenamento de produção** (guard `NODE_TEST_CONTEXT`).
+6. **Testes nunca tocam armazenamento de produção** (guard `server/src/testIsolation.js`).
 
 ## 🗂 Pontos-chave do código
-- `server/src/index.js` — servidor local; handlers `api/*.js` + `/api/health` + `/api/reverse-engineer` + `/api/test-email`.
+- `server/src/index.js` — servidor local; handlers `api/*.js` + `/api/health` + `/api/test-email`.
 - `server/src/sellerConfigStore.js` — **NOVO**: config do vendedor (Supabase `seller_configs` → fallback `public_attendances` → memória).
-- `server/src/publicationStore.js` — publicações (`public_attendances` → Blob → memória) + retry.
-- `server/src/orderRepository.js` — pedidos (`orders` → Blob → memória) + retry.
-- `api/agent/config.js` — config do agente (GET/POST) → store durável + espelho Clerk.
-- `api/payment.js` — webhooks/pedidos; MP, Cakto, `paymentWebhookSecurity.js`, e-mail de entrega.
-- `src/components/admin/FlowBuilder.tsx` — checkout/gateway, ficha guiada, slug `/c/{slug}`.
+- `server/src/testIsolation.js` — **NOVO**: guard que impede os testes de tocar produção.
+- `server/src/retry.js` — **NOVO**: retry com backoff (Supabase intermitente na Vercel).
+- `server/src/publicationStore.js` — publicações (`public_attendances` → Blob → memória) + retry + guard.
+- `server/src/orderRepository.js` — pedidos (`orders` → Blob → memória) + retry + guard.
+- `api/agent/config.js` — config do agente (GET/POST) → store durável + espelho Clerk enxuto.
+- `api/funnel/publish.js` — publica/consulta; bloqueia slugs reservados.
 - `src/lib/checkoutState.ts` — **NOVO**: reidratação do estado de checkout a partir do flow.
-- `src/components/chat/PublicChatPage.tsx` — página do comprador `/c/:slug`; `src/lib/buyerSession.ts` — sessão do comprador.
-- `src/App.tsx` — abas admin + rota pública `/c/:slug` e `/atendimento/:slug`.
+- `src/components/admin/FlowBuilder.tsx` — checkout/gateway, ficha guiada, slug `/c/{slug}`.
+- `src/components/chat/ChatContainer.tsx` — simulador + chat público; restaura `hasStarted`; não zera a sessão no reload.
+- `src/App.tsx` — abas admin + rota pública `/c/:slug`; sinal `remoteConfigLoaded`.
+- `tools/seed-seller-config.mjs` — **NOVO**: semeia/repara a config do vendedor no store durável.
 - `docs/sql/settings.sql` — pixels Meta/TikTok por `user_id` (rodar no Supabase).
 - `docs/sql/seller_configs.sql` — **NOVO**: config do vendedor (rodar no Supabase).
 - `docs/sql/x1_storage_tables.sql` — `public_attendances`, `orders`, `order_events`, `webhook_events` (já rodado).
