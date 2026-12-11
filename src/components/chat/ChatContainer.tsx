@@ -87,12 +87,14 @@ interface ChatContainerProps {
 /**
  * Assinatura do flow que afeta o que o simulador renderiza.
  * Quando ela muda DEPOIS da config remota ser aplicada, o simulador reinicia.
+ * CORREÇÃO (10/12/2026): o `public_slug` NÃO faz parte da assinatura. Antes,
+ * cada regeneração aleatória de slug mudava a assinatura, resetava o simulador
+ * e fazia a saudação duplicar a cada retorno à aba.
  */
 function buildSimulatorFlowSignature(flow: FlowConfig): string {
   return [
     flow.id,
     flow.startNodeId,
-    flow.public_slug || '',
     flow.mode,
     flow.autonomous_checkout_link || '',
     flow.payment_config?.defaultMethod || '',
@@ -349,7 +351,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   }, [
     // Só reinicia o simulador quando algo que afeta a conversa muda de verdade.
     // Evita re-inicialização (e saudação duplicada) ao apenas trocar de aba.
-    flow.public_slug,
+    // O slug NÃO está aqui de propósito: mudar só o slug não reinicia o chat.
     flow.autonomous_checkout_link,
     flow.payment_config?.defaultMethod,
     flow.payment_config?.externalLink?.url,
@@ -455,7 +457,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         timestamp: getCurrentTimeString(),
       };
 
-      setMessages((prev) => [...prev, newItem]);
+      // CORREÇÃO (10/12/2026): dedup da saudação. Ao trocar de aba o
+      // ChatContainer desmonta e remonta, restaurando a sessão salva; sem
+      // esta guarda, o efeito do nó inicial anexava uma nova saudação por
+      // cima da restaurada a cada retorno. Não anexa se já existir uma
+      // mensagem deste mesmo nó na conversa.
+      setMessages((prev) => {
+        if (prev.some((m) => m.node.id === node.id)) return prev;
+        return [...prev, newItem];
+      });
 
       if (isPublicView && publicSlug) {
         appendBuyerMessage(publicSlug, {
@@ -598,10 +608,46 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         flow.autonomous_product_price ||
         '';
 
-      const promptText =
+      let promptText =
         activeCfg?.raw_text ||
         flow.autonomous_prompt ||
         '';
+      // CORREÇÃO (10/12/2026): fallback do briefing. Se o flow local estiver
+      // vazio (config remota ainda não carregou no painel), busca o briefing
+      // no servidor em vez de recusar o teste. Sem isso, o simulador do
+      // painel recusava sempre que a config não tinha sido carregada.
+      let remoteBriefing: { prompt?: string; structuredData?: typeof structuredData; checkoutLink?: string } | null = null;
+      if (!isPublicView && !promptText.trim() && userId) {
+        try {
+          const configRes = await fetch(`/api/agent/config?userId=${encodeURIComponent(userId)}`, {
+            headers: { 'x-user-id': userId },
+          });
+          if (configRes.ok) {
+            const configData = await configRes.json().catch(() => ({}));
+            const fetchedPrompt =
+              configData?.autonomous_prompt ||
+              configData?.flow?.autonomous_prompt ||
+              configData?.active_config?.raw_text ||
+              '';
+            if (fetchedPrompt.trim()) {
+              promptText = fetchedPrompt;
+              remoteBriefing = {
+                prompt: fetchedPrompt,
+                structuredData:
+                  configData?.structured_data ||
+                  configData?.flow?.agent_structured_data ||
+                  configData?.active_config?.structured_data,
+                checkoutLink:
+                  configData?.autonomous_checkout_link ||
+                  configData?.flow?.autonomous_checkout_link ||
+                  configData?.active_config?.checkout_link,
+              };
+            }
+          }
+        } catch {
+          // Servidor indisponível: cai no aviso de configuração abaixo.
+        }
+      }
 
       // Interceptação de "já paguei" / envio de comprovante (Etapa 5)
       // REGRA DE OURO: A IA NUNCA marca pagamento como pago com base em mensagens do comprador!
@@ -687,9 +733,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           autonomous_prompt: promptText,
           autonomous_product_name: productName,
           autonomous_product_price: productPrice,
-          autonomous_checkout_link: checkoutUrl,
+          autonomous_checkout_link: remoteBriefing?.checkoutLink || checkoutUrl,
           agent_active_config: activeCfg,
-          agent_structured_data: structuredData,
+          agent_structured_data: remoteBriefing?.structuredData || structuredData,
           agent_media_library: isPublicView ? undefined : flow.agent_media_library,
           productContext: {
             attendantName: flow.attendant.name,

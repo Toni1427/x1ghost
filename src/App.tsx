@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ClerkProvider, SignedIn, SignedOut, UserButton, useUser, useClerk } from '@clerk/clerk-react';
 import { dark } from '@clerk/themes';
 import { defaultFlow } from './mockData/initialFlow';
@@ -65,7 +65,15 @@ type DashboardUser = {
   publicMetadata?: Record<string, any> | null;
 } | null;
 
-const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = true }) => {
+/**
+ * CORREÇÃO (10/12/2026): isDevMode NÃO pode ter default `true`.
+ * Com default true, todo usuário logado caía no bypass de dev, o efeito de
+ * carregamento retornava cedo e o GET /api/agent/config nunca era chamado —
+ * o painel ficava sempre com o defaultFlow vazio, o slug regenerava a cada
+ * reload e o simulador recusava por falta de briefing. O default agora é
+ * `false`; só o DevApp (ambiente local) passa `true` explicitamente.
+ */
+const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = false }) => {
   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
   const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'smart-generator' | 'checkout'>('chat');
@@ -170,13 +178,13 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
       });
   }, [clerkUserId, isDevBypass]);
 
-  const handleUpdateFlow = (updated: FlowConfig) => {
+  const handleUpdateFlow = useCallback((updated: FlowConfig) => {
     setFlow(updated);
     if (clerkUserId && !isDevBypass) {
       const storageKey = `x1_flow_config_${clerkUserId}`;
       localStorage.setItem(storageKey, JSON.stringify(updated));
     }
-  };
+  }, [clerkUserId, isDevBypass]);
 
   // Restart chat simulation
   const handleRestartChat = () => {
@@ -202,6 +210,13 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
   return (
     <div className="flex flex-col h-[100dvh] h-[100svh] w-screen overflow-hidden bg-black font-sans text-slate-100">
+      {/* Banner de modo dev: nunca deve aparecer em produção. Se aparecer,
+          a conta está no bypass e a config do servidor não está sendo usada. */}
+      {isDevMode && (
+        <div className="bg-amber-500 text-black text-xs font-bold text-center px-3 py-1.5 shrink-0">
+          MODO DEV — os dados não são salvos na sua conta. Saia do modo dev para usar a configuração real.
+        </div>
+      )}
       {/* If subscription is inactive/canceled, show blocking modal */}
       {isSubscriptionInactive && (
         <SubscriptionBlockedModal
@@ -521,19 +536,37 @@ const DevApp: React.FC = () => {
 };
 
 // Wrapper para Clerk: chama useUser() dentro do ClerkProvider
+// CORREÇÃO (10/12/2026): passa isDevMode={false} explicitamente — usuário
+// autenticado NUNCA pode cair no bypass de dev.
 const SignedInContent: React.FC = () => {
   const { user } = useUser();
-  return <DashboardContent user={user ?? null} />;
+  return <DashboardContent user={user ?? null} isDevMode={false} />;
 };
 
 // ============================================
 // APP PRINCIPAL
 // ============================================
 export const App: React.FC = () => {
+  // CORREÇÃO (10/12/2026): o atalho devPreview só existe em ambiente de
+  // desenvolvimento (`import.meta.env.DEV`, ou seja, `npm run dev` local).
+  // Em produção (Vercel) ele é ignorado, mesmo que um navegador antigo ainda
+  // tenha `localStorage.devPreview === 'true'` gravado — antes, essa flag
+  // grudenta pulava o login para sempre naquele navegador.
+  const isDevEnv = import.meta.env.DEV;
   // 0. Verificação de devPreview ANTES de qualquer lógica do Clerk
   const [devBypass, setDevBypass] = useState(false);
 
   useEffect(() => {
+    if (!isDevEnv) {
+      // Produção: limpa flag antiga de devPreview para que navegadores que
+      // já gravaram essa flag voltem a ver a tela de login.
+      try {
+        localStorage.removeItem('devPreview');
+      } catch {
+        // localStorage bloqueado ou indisponível
+      }
+      return;
+    }
     if (typeof window !== 'undefined') {
       try {
         if (localStorage.getItem('devPreview') === 'true') {
@@ -543,10 +576,11 @@ export const App: React.FC = () => {
         // localStorage bloqueado ou indisponível
       }
     }
-  }, []);
+  }, [isDevEnv]);
 
   const isDevPreview =
-    devBypass || (typeof window !== 'undefined' && localStorage.getItem('devPreview') === 'true');
+    isDevEnv &&
+    (devBypass || (typeof window !== 'undefined' && localStorage.getItem('devPreview') === 'true'));
 
   // 1. Check for Public Buyer Route (/c/:slug or /atendimento/:slug)
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
@@ -564,15 +598,16 @@ export const App: React.FC = () => {
   }
 
   // If no Clerk Publishable Key is provided yet in .env, offer Dev Preview or Key guide
+  // O bypass de dev só é oferecido em ambiente de desenvolvimento.
   if (!CLERK_PUBLISHABLE_KEY || !CLERK_PUBLISHABLE_KEY.startsWith('pk_')) {
-    return <AuthPage isKeyMissing={true} onBypassDev={() => {
+    return <AuthPage isKeyMissing={true} onBypassDev={isDevEnv ? () => {
       try {
         localStorage.setItem('devPreview', 'true');
       } catch {
         // ignorar se localStorage indisponível
       }
       setDevBypass(true);
-    }} />;
+    } : undefined} />;
   }
 
   // Production Clerk Authentication

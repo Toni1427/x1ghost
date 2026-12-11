@@ -1,0 +1,552 @@
+diff --git a/api/chat.js b/api/chat.js
+index f0fbaa2..178e38b 100644
+--- a/api/chat.js
++++ b/api/chat.js
+@@ -184,6 +184,25 @@ export default async function handler(req, res) {
+       productContext.price ||
+       '';
+ 
++    // BÔNUS INCLUSOS (10/12/2026): antes, os bônus nunca chegavam ao prompt
++    // do sistema — a IA era proibida de citá-los e a apresentação não os
++    // mencionava. Fonte: campo `bonuses`, senão `pricing.offers`, do snapshot
++    // publicado > config ativa > dados do simulador. Nunca inventar.
++    const pickBonuses = (sd) => {
++      if (!sd || typeof sd !== 'object') return [];
++      const direct = Array.isArray(sd.bonuses) ? sd.bonuses : [];
++      const offers = Array.isArray(sd.pricing?.offers) ? sd.pricing.offers : [];
++      return [...direct, ...offers]
++        .map((b) => String(b || '').trim())
++        .filter(Boolean);
++    };
++    const approvedBonuses =
++      pickBonuses(published?.structured_data).length > 0
++        ? pickBonuses(published?.structured_data)
++        : pickBonuses(activeConfig?.structured_data).length > 0
++          ? pickBonuses(activeConfig?.structured_data)
++          : pickBonuses(clientStructuredData);
++
+     const hasPixManual =
+       Boolean(published?.payment_config?.pixManual?.enabled) &&
+       Boolean(published?.payment_config?.pixManual?.keyValue);
+@@ -213,6 +232,7 @@ Preço: ${
+           : '[NÃO INFORMADO PELO VENDEDOR]')
+       }
+ Link de Pagamento Cadastrado: ${approvedCheckoutLink ? approvedCheckoutLink : '[NENHUM LINK CADASTRADO NO MOMENTO]'}
++Bônus inclusos na oferta: ${approvedBonuses.length ? `\n- ${approvedBonuses.join('\n- ')}` : '[NENHUM BÔNUS CADASTRADO — não cite nenhum bônus]'}
+ Pix manual no próprio chat: ${
+         hasPixManual
+           ? `DISPONÍVEL (chave ${published?.payment_config?.pixManual?.keyType || 'pix'}: ${published?.payment_config?.pixManual?.keyValue}). O botão de pagamento aparece automaticamente no chat; não precisa digitar a chave na conversa.`
+@@ -240,10 +260,11 @@ ${availableImages.length
+ 
+ --- DIRETRIZES DE ATENDIMENTO E COMPORTAMENTO ---
+ 1. Use as informações cadastradas pelo vendedor como sua única fonte de verdade sobre o produto, benefícios, diferenciais e preços.
+-2. Faça perguntas relevantes, preferencialmente uma de cada vez, para entender a real necessidade do comprador.
+-3. Trate objeções com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefícios aprovados do produto.
+-4. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenção clara de compra ou solicitação direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
+-5. Quando houver intenção clara de compra:
++2. Ao apresentar a oferta, cite os bônus inclusos listados em "Bônus inclusos na oferta" (se houver algum cadastrado). Nunca cite bônus que não estejam nessa lista.
++3. Faça perguntas relevantes, preferencialmente uma de cada vez, para entender a real necessidade do comprador.
++4. Trate objeções com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefícios aprovados do produto.
++5. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenção clara de compra ou solicitação direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
++6. Quando houver intenção clara de compra:
+    - Se existir link de pagamento (${approvedCheckoutLink ? 'SIM' : 'NÃO'}) ou Pix manual configurado (${hasPixManual ? 'SIM' : 'NÃO'}), sinalize o fechamento com a tag [TRIGGER_CHECKOUT] e diga em uma frase curta que o pagamento seguro já está disponível no chat.
+    - Se NENHUMA forma de pagamento estiver cadastrada, informe com transparência: "O link de pagamento ainda está sendo preparado pela nossa equipe. Caso queira, posso tirar mais dúvidas sobre o produto enquanto isso!"
+ 6. NUNCA invente descontos, bônus, parcelamentos ou valores que não estejam expressamente descritos nas informações do produto.
+diff --git a/src/App.tsx b/src/App.tsx
+index c467788..9636eef 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,4 +1,4 @@
+-import React, { useState, useEffect } from 'react';
++import React, { useState, useEffect, useCallback } from 'react';
+ import { ClerkProvider, SignedIn, SignedOut, UserButton, useUser, useClerk } from '@clerk/clerk-react';
+ import { dark } from '@clerk/themes';
+ import { defaultFlow } from './mockData/initialFlow';
+@@ -65,7 +65,15 @@ type DashboardUser = {
+   publicMetadata?: Record<string, any> | null;
+ } | null;
+ 
+-const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = true }) => {
++/**
++ * CORREÇÃO (10/12/2026): isDevMode NÃO pode ter default `true`.
++ * Com default true, todo usuário logado caía no bypass de dev, o efeito de
++ * carregamento retornava cedo e o GET /api/agent/config nunca era chamado —
++ * o painel ficava sempre com o defaultFlow vazio, o slug regenerava a cada
++ * reload e o simulador recusava por falta de briefing. O default agora é
++ * `false`; só o DevApp (ambiente local) passa `true` explicitamente.
++ */
++const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = false }) => {
+   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
+   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
+   const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'smart-generator' | 'checkout'>('chat');
+@@ -170,13 +178,13 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
+       });
+   }, [clerkUserId, isDevBypass]);
+ 
+-  const handleUpdateFlow = (updated: FlowConfig) => {
++  const handleUpdateFlow = useCallback((updated: FlowConfig) => {
+     setFlow(updated);
+     if (clerkUserId && !isDevBypass) {
+       const storageKey = `x1_flow_config_${clerkUserId}`;
+       localStorage.setItem(storageKey, JSON.stringify(updated));
+     }
+-  };
++  }, [clerkUserId, isDevBypass]);
+ 
+   // Restart chat simulation
+   const handleRestartChat = () => {
+@@ -202,6 +210,13 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
+ 
+   return (
+     <div className="flex flex-col h-[100dvh] h-[100svh] w-screen overflow-hidden bg-black font-sans text-slate-100">
++      {/* Banner de modo dev: nunca deve aparecer em produção. Se aparecer,
++          a conta está no bypass e a config do servidor não está sendo usada. */}
++      {isDevMode && (
++        <div className="bg-amber-500 text-black text-xs font-bold text-center px-3 py-1.5 shrink-0">
++          MODO DEV — os dados não são salvos na sua conta. Saia do modo dev para usar a configuração real.
++        </div>
++      )}
+       {/* If subscription is inactive/canceled, show blocking modal */}
+       {isSubscriptionInactive && (
+         <SubscriptionBlockedModal
+@@ -521,19 +536,37 @@ const DevApp: React.FC = () => {
+ };
+ 
+ // Wrapper para Clerk: chama useUser() dentro do ClerkProvider
++// CORREÇÃO (10/12/2026): passa isDevMode={false} explicitamente — usuário
++// autenticado NUNCA pode cair no bypass de dev.
+ const SignedInContent: React.FC = () => {
+   const { user } = useUser();
+-  return <DashboardContent user={user ?? null} />;
++  return <DashboardContent user={user ?? null} isDevMode={false} />;
+ };
+ 
+ // ============================================
+ // APP PRINCIPAL
+ // ============================================
+ export const App: React.FC = () => {
++  // CORREÇÃO (10/12/2026): o atalho devPreview só existe em ambiente de
++  // desenvolvimento (`import.meta.env.DEV`, ou seja, `npm run dev` local).
++  // Em produção (Vercel) ele é ignorado, mesmo que um navegador antigo ainda
++  // tenha `localStorage.devPreview === 'true'` gravado — antes, essa flag
++  // grudenta pulava o login para sempre naquele navegador.
++  const isDevEnv = import.meta.env.DEV;
+   // 0. Verificação de devPreview ANTES de qualquer lógica do Clerk
+   const [devBypass, setDevBypass] = useState(false);
+ 
+   useEffect(() => {
++    if (!isDevEnv) {
++      // Produção: limpa flag antiga de devPreview para que navegadores que
++      // já gravaram essa flag voltem a ver a tela de login.
++      try {
++        localStorage.removeItem('devPreview');
++      } catch {
++        // localStorage bloqueado ou indisponível
++      }
++      return;
++    }
+     if (typeof window !== 'undefined') {
+       try {
+         if (localStorage.getItem('devPreview') === 'true') {
+@@ -543,10 +576,11 @@ export const App: React.FC = () => {
+         // localStorage bloqueado ou indisponível
+       }
+     }
+-  }, []);
++  }, [isDevEnv]);
+ 
+   const isDevPreview =
+-    devBypass || (typeof window !== 'undefined' && localStorage.getItem('devPreview') === 'true');
++    isDevEnv &&
++    (devBypass || (typeof window !== 'undefined' && localStorage.getItem('devPreview') === 'true'));
+ 
+   // 1. Check for Public Buyer Route (/c/:slug or /atendimento/:slug)
+   const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+@@ -564,15 +598,16 @@ export const App: React.FC = () => {
+   }
+ 
+   // If no Clerk Publishable Key is provided yet in .env, offer Dev Preview or Key guide
++  // O bypass de dev só é oferecido em ambiente de desenvolvimento.
+   if (!CLERK_PUBLISHABLE_KEY || !CLERK_PUBLISHABLE_KEY.startsWith('pk_')) {
+-    return <AuthPage isKeyMissing={true} onBypassDev={() => {
++    return <AuthPage isKeyMissing={true} onBypassDev={isDevEnv ? () => {
+       try {
+         localStorage.setItem('devPreview', 'true');
+       } catch {
+         // ignorar se localStorage indisponível
+       }
+       setDevBypass(true);
+-    }} />;
++    } : undefined} />;
+   }
+ 
+   // Production Clerk Authentication
+diff --git a/src/components/admin/CheckoutSettings.tsx b/src/components/admin/CheckoutSettings.tsx
+index 80211db..31567b6 100644
+--- a/src/components/admin/CheckoutSettings.tsx
++++ b/src/components/admin/CheckoutSettings.tsx
+@@ -1,6 +1,6 @@
+ import React, { useState, useEffect, useRef } from 'react';
+ import { FlowConfig } from '../../types';
+-import { BarChart2, ShieldCheck, Save, Loader2, CheckCircle2 } from 'lucide-react';
++import { BarChart2, ShieldCheck, Save, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
+ import { supabase } from '../../lib/supabase';
+ 
+ interface CheckoutSettingsProps {
+@@ -18,6 +18,21 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+ }) => {
+   const [isSavingSettings, setIsSavingSettings] = useState(false);
+   const [settingsSavedMessage, setSettingsSavedMessage] = useState<string | null>(null);
++  // CORREÇÃO (10/12/2026): erro de pixels em estado próprio, exibido em
++  // VERMELHO. Antes, o erro caía no mesmo `settingsSavedMessage` de sucesso
++  // (verde, com ícone de check) e parecia que tinha dado certo.
++  // Também distingue "tabela não existe" de "sem permissão", que pedem
++  // ações diferentes no Supabase.
++  const [settingsError, setSettingsError] = useState<string | null>(null);
++  const describePixelLoadError = (message: string): string => {
++    if (/PGRST205|relation .* does not exist|tabela .* não existe/i.test(message)) {
++      return 'Tabela "settings" não existe no Supabase. Rode o SQL docs/sql/settings.sql no projeto correto (SQL Editor → Run).';
++    }
++    if (/permission denied|42501/i.test(message)) {
++      return 'Sem permissão para ler a tabela "settings" (RLS). Rode o SQL docs/sql/settings.sql no projeto correto para criar a política settings_anon_all.';
++    }
++    return `Erro ao carregar pixels: ${message}`;
++  };
+   const editedPixelFields = useRef(new Set<'metaPixelId' | 'tiktokPixelId'>());
+   const editedPixelValues = useRef<{ metaPixelId?: string; tiktokPixelId?: string }>({});
+   const latestFlow = useRef(flow);
+@@ -36,7 +51,7 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+           .maybeSingle();
+         if (cancelled) return;
+         if (error) {
+-          setSettingsSavedMessage(`Erro ao carregar pixels: ${error.message}`);
++          setSettingsError(describePixelLoadError(error.message));
+           return;
+         }
+         if (data) {
+@@ -54,7 +69,7 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+       } catch (error) {
+         if (cancelled) return;
+         console.error('Erro ao carregar pixels:', error);
+-        setSettingsSavedMessage('Erro ao carregar pixels salvos.');
++        setSettingsError('Erro ao carregar pixels salvos.');
+       }
+     };
+     void loadTrackingSettings();
+@@ -66,6 +81,7 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+   const handleSaveTracking = async () => {
+     setIsSavingSettings(true);
+     setSettingsSavedMessage(null);
++    setSettingsError(null);
+     try {
+       if (!userId) throw new Error('Faça login para salvar os pixels.');
+ 
+@@ -81,8 +97,8 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+       setTimeout(() => setSettingsSavedMessage(null), 3000);
+     } catch (err) {
+       console.error('Erro ao salvar settings:', err);
+-      setSettingsSavedMessage(
+-        err instanceof Error ? err.message : 'Erro ao salvar os pixels no Supabase.'
++      setSettingsError(
++        err instanceof Error ? describePixelLoadError(err.message) : 'Erro ao salvar os pixels no Supabase.'
+       );
+     } finally {
+       setIsSavingSettings(false);
+@@ -162,7 +178,11 @@ export const CheckoutSettings: React.FC<CheckoutSettingsProps> = ({
+           </p>
+ 
+           <div className="flex flex-col items-stretch gap-3 border-t border-[#1a1a1a] pt-3 sm:flex-row sm:items-center sm:justify-between">
+-            {settingsSavedMessage ? (
++            {settingsError ? (
++              <span className="text-center text-xs text-red-400 flex items-center justify-center gap-1 font-bold sm:justify-start">
++                <AlertTriangle className="w-3.5 h-3.5" /> {settingsError}
++              </span>
++            ) : settingsSavedMessage ? (
+               <span className="text-center text-xs text-[#00FF00] flex items-center justify-center gap-1 font-bold sm:justify-start">
+                 <CheckCircle2 className="w-3.5 h-3.5" /> {settingsSavedMessage}
+               </span>
+diff --git a/src/components/admin/FlowBuilder.tsx b/src/components/admin/FlowBuilder.tsx
+index 4c785c4..e050dcf 100644
+--- a/src/components/admin/FlowBuilder.tsx
++++ b/src/components/admin/FlowBuilder.tsx
+@@ -77,6 +77,7 @@ import { buildGuidedAgentPrompt } from '../../lib/guidedAgentPrompt';
+ import { normalizeTextLines, splitTextLines } from '../../lib/lineList';
+ import {
+   buildCheckoutState,
++  checkoutStateSignature,
+   type CheckoutMode,
+   type WebhookProvider,
+ } from '../../lib/checkoutState';
+@@ -162,8 +163,13 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+   const [missingInfo, setMissingInfo] = useState<string[]>([]);
+ 
+   // Estados do Link Público e Publicação (Etapa 4)
++  // CORREÇÃO (10/12/2026): o slug NÃO nasce aleatório aqui. Antes, um slug
++  // aleatório era gerado já no primeiro render e, como a config do servidor
++  // chegava depois (ou nunca), cada reload publicava num slug novo.
++  // O slug só é gerado uma única vez pelo efeito abaixo, e só quando não
++  // houver slug salvo no servidor.
+   const [publicSlug, setPublicSlug] = useState<string>(
+-    flow.public_slug || generateSlugFromProduct(flow)
++    flow.public_slug || ''
+   );
+   const [publishedStatus, setPublishedStatus] = useState<'active' | 'paused' | 'unpublished'>(
+     flow.published_status || 'active'
+@@ -174,16 +180,24 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+   // dispara ReferenceError (TDZ) e quebra o painel inteiro.
+   const [activationSuccess, setActivationSuccess] = useState(false);
+ 
+-  // Se o slug vier vazio ou for o valor padrão antigo, gera um único baseado no produto.
+-  // Isso evita colisão com o slug "meu-atendimento" de outro vendedor.
++  // CORREÇÃO (10/12/2026): slug aleatório gerado UMA ÚNICA VEZ e só se não
++  // houver slug salvo. Antes, este efeito dependia de `flow` e `onUpdateFlow`
++  // (recriada a cada render do App), rodava a cada render e regenerava o slug
++  // sempre que ele estava vazio — cada reload criava um slug novo e invalidava
++  // o link público. O ref garante uma única geração por montagem, e as
++  // dependências são só o nome do produto (que define a base do slug).
++  const slugAutoGeneratedRef = useRef(false);
+   useEffect(() => {
++    if (slugAutoGeneratedRef.current) return;
++    if (flow.public_slug) return;
+     const isDefaultOrEmpty = !publicSlug || publicSlug === 'meu-atendimento' || publicSlug === 'atendimento-oficial';
+     if (isDefaultOrEmpty && (flow.agent_structured_data?.product_name || flow.autonomous_product_name)) {
++      slugAutoGeneratedRef.current = true;
+       const generated = generateSlugFromProduct(flow);
+       setPublicSlug(generated);
+       onUpdateFlow({ ...flow, public_slug: generated });
+     }
+-  }, [flow.agent_structured_data?.product_name, flow.autonomous_product_name, publicSlug, flow, onUpdateFlow]);
++  }, [flow.agent_structured_data?.product_name, flow.autonomous_product_name]);
+ 
+   // Estados de publicação real (Pacote 1)
+   const [publishError, setPublishError] = useState<string | null>(null);
+@@ -373,13 +387,21 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+    * `useState` de checkout continuariam com os valores do `defaultFlow` local e
+    * a aba "Checkout e Pagamentos" apareceria vazia após o reload.
+    *
+-   * Só reescreve o estado quando o `payment_config` realmente muda (identidade
+-   * do objeto), preservando o que o usuário estiver digitando.
++   * CORREÇÃO (10/12/2026): antes, o efeito reescrevia os campos TODA vez que
++   * a identidade do objeto `payment_config` mudava — mesmo que o conteúdo
++   * fosse igual — apagando o que o usuário estava digitando ao trocar de aba.
++   * Agora só reescreve quando o CONTEÚDO (assinatura) realmente muda, e
++   * nunca quando o `payment_config` está ausente (nesse caso não há nada vindo
++   * do servidor para aplicar; reescrever com o DEFAULT apagaria a tela).
+    */
++  const lastCheckoutSignatureRef = useRef<string | null>(null);
+   useEffect(() => {
+     const paymentConfig = flow.payment_config;
+     if (!paymentConfig) return;
+     const next = buildCheckoutState(paymentConfig);
++    const signature = checkoutStateSignature(next);
++    if (signature === lastCheckoutSignatureRef.current) return;
++    lastCheckoutSignatureRef.current = signature;
+     setCheckoutMode(next.checkoutMode);
+     setEnablePix(next.enablePix);
+     setPixKeyType(next.pixKeyType);
+@@ -439,7 +461,26 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+     return () => window.clearInterval(interval);
+   }, [isWaitingForProviderTest, userId, publicSlug]);
+ 
++  // CORREÇÃO (10/12/2026): re-sincronização dos campos do agente quando o
++  // flow remoto chega — com guarda por assinatura. Antes, este efeito rodava
++  // a cada mudança de identidade do objeto `flow` (inclusive nas trocas de
++  // aba, quando o App recriava o flow) e reescrevia os campos locais,
++  // apagando o que o vendedor estava digitando. Agora só aplica quando o
++  // CONTEÚDO remoto realmente muda.
++  const lastAgentFieldsSignatureRef = useRef<string | null>(null);
+   useEffect(() => {
++    const signature = JSON.stringify([
++      flow.agent_additional_instructions ?? null,
++      flow.autonomous_prompt ?? null,
++      flow.autonomous_product_name ?? null,
++      flow.autonomous_checkout_link ?? null,
++      flow.agent_structured_data ?? null,
++      flow.agent_active_config ?? null,
++      flow.agent_version ?? null,
++      flow.agent_media_library ?? null,
++    ]);
++    if (signature === lastAgentFieldsSignatureRef.current) return;
++    lastAgentFieldsSignatureRef.current = signature;
+     if (flow.agent_additional_instructions !== undefined) {
+       setAdditionalInstructions(flow.agent_additional_instructions);
+     } else if (flow.autonomous_prompt && !flow.agent_structured_data) {
+@@ -580,6 +621,9 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+       differentials: normalizeTextLines(structuredData.differentials),
+       payment_conditions: normalizeTextLines(structuredData.payment_conditions),
+       commercial_restrictions: normalizeTextLines(structuredData.commercial_restrictions),
++      pricing: structuredData.pricing
++        ? { ...structuredData.pricing, offers: normalizeTextLines(structuredData.pricing.offers) }
++        : undefined,
+     };
+     const compiledPrompt = buildGuidedAgentPrompt(productData, additionalInstructions);
+     return {
+@@ -1564,6 +1608,20 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
+                 </label>
+               </div>
+ 
++              <label className="block space-y-1.5 text-xs font-bold text-gray-300">
++                Bônus inclusos
++                <textarea
++                  rows={3}
++                  value={listToLines(structuredData.pricing?.offers)}
++                  onChange={(event) => updatePricing({ offers: linesToList(event.target.value) })}
++                  placeholder={'Um bônus por linha.\nEx.: Planner Natal Sem Estresse (grátis)'}
++                  className="w-full rounded-xl border border-[#262626] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-gray-600 focus:border-[#00FF00] focus:outline-none"
++                />
++                <span className="block text-[11px] font-normal text-gray-500">
++                  A IA cita estes bônus na apresentação. Sem eles aqui, ela não pode inventá-los.
++                </span>
++              </label>
++
+               <div className="space-y-3 rounded-xl border border-[#222] bg-black/50 p-4">
+                 <h4 className="text-xs font-bold text-white">Preço e pagamento</h4>
+                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+diff --git a/src/components/chat/ChatContainer.tsx b/src/components/chat/ChatContainer.tsx
+index 9b64a9a..3960002 100644
+--- a/src/components/chat/ChatContainer.tsx
++++ b/src/components/chat/ChatContainer.tsx
+@@ -87,12 +87,14 @@ interface ChatContainerProps {
+ /**
+  * Assinatura do flow que afeta o que o simulador renderiza.
+  * Quando ela muda DEPOIS da config remota ser aplicada, o simulador reinicia.
++ * CORREÇÃO (10/12/2026): o `public_slug` NÃO faz parte da assinatura. Antes,
++ * cada regeneração aleatória de slug mudava a assinatura, resetava o simulador
++ * e fazia a saudação duplicar a cada retorno à aba.
+  */
+ function buildSimulatorFlowSignature(flow: FlowConfig): string {
+   return [
+     flow.id,
+     flow.startNodeId,
+-    flow.public_slug || '',
+     flow.mode,
+     flow.autonomous_checkout_link || '',
+     flow.payment_config?.defaultMethod || '',
+@@ -349,7 +351,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
+   }, [
+     // Só reinicia o simulador quando algo que afeta a conversa muda de verdade.
+     // Evita re-inicialização (e saudação duplicada) ao apenas trocar de aba.
+-    flow.public_slug,
++    // O slug NÃO está aqui de propósito: mudar só o slug não reinicia o chat.
+     flow.autonomous_checkout_link,
+     flow.payment_config?.defaultMethod,
+     flow.payment_config?.externalLink?.url,
+@@ -455,7 +457,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
+         timestamp: getCurrentTimeString(),
+       };
+ 
+-      setMessages((prev) => [...prev, newItem]);
++      // CORREÇÃO (10/12/2026): dedup da saudação. Ao trocar de aba o
++      // ChatContainer desmonta e remonta, restaurando a sessão salva; sem
++      // esta guarda, o efeito do nó inicial anexava uma nova saudação por
++      // cima da restaurada a cada retorno. Não anexa se já existir uma
++      // mensagem deste mesmo nó na conversa.
++      setMessages((prev) => {
++        if (prev.some((m) => m.node.id === node.id)) return prev;
++        return [...prev, newItem];
++      });
+ 
+       if (isPublicView && publicSlug) {
+         appendBuyerMessage(publicSlug, {
+@@ -598,10 +608,46 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
+         flow.autonomous_product_price ||
+         '';
+ 
+-      const promptText =
++      let promptText =
+         activeCfg?.raw_text ||
+         flow.autonomous_prompt ||
+         '';
++      // CORREÇÃO (10/12/2026): fallback do briefing. Se o flow local estiver
++      // vazio (config remota ainda não carregou no painel), busca o briefing
++      // no servidor em vez de recusar o teste. Sem isso, o simulador do
++      // painel recusava sempre que a config não tinha sido carregada.
++      let remoteBriefing: { prompt?: string; structuredData?: typeof structuredData; checkoutLink?: string } | null = null;
++      if (!isPublicView && !promptText.trim() && userId) {
++        try {
++          const configRes = await fetch(`/api/agent/config?userId=${encodeURIComponent(userId)}`, {
++            headers: { 'x-user-id': userId },
++          });
++          if (configRes.ok) {
++            const configData = await configRes.json().catch(() => ({}));
++            const fetchedPrompt =
++              configData?.autonomous_prompt ||
++              configData?.flow?.autonomous_prompt ||
++              configData?.active_config?.raw_text ||
++              '';
++            if (fetchedPrompt.trim()) {
++              promptText = fetchedPrompt;
++              remoteBriefing = {
++                prompt: fetchedPrompt,
++                structuredData:
++                  configData?.structured_data ||
++                  configData?.flow?.agent_structured_data ||
++                  configData?.active_config?.structured_data,
++                checkoutLink:
++                  configData?.autonomous_checkout_link ||
++                  configData?.flow?.autonomous_checkout_link ||
++                  configData?.active_config?.checkout_link,
++              };
++            }
++          }
++        } catch {
++          // Servidor indisponível: cai no aviso de configuração abaixo.
++        }
++      }
+ 
+       // Interceptação de "já paguei" / envio de comprovante (Etapa 5)
+       // REGRA DE OURO: A IA NUNCA marca pagamento como pago com base em mensagens do comprador!
+@@ -687,9 +733,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
+           autonomous_prompt: promptText,
+           autonomous_product_name: productName,
+           autonomous_product_price: productPrice,
+-          autonomous_checkout_link: checkoutUrl,
++          autonomous_checkout_link: remoteBriefing?.checkoutLink || checkoutUrl,
+           agent_active_config: activeCfg,
+-          agent_structured_data: structuredData,
++          agent_structured_data: remoteBriefing?.structuredData || structuredData,
+           agent_media_library: isPublicView ? undefined : flow.agent_media_library,
+           productContext: {
+             attendantName: flow.attendant.name,
+diff --git a/src/lib/guidedAgentPrompt.ts b/src/lib/guidedAgentPrompt.ts
+index 0dbc33a..862b25b 100644
+--- a/src/lib/guidedAgentPrompt.ts
++++ b/src/lib/guidedAgentPrompt.ts
+@@ -11,6 +11,13 @@ export function buildGuidedAgentPrompt(
+   );
+   const benefits = list(product.benefits);
+   const differentials = list(product.differentials);
++  // BÔNUS INCLUSOS (10/12/2026): antes, `pricing.offers` nunca entrava no
++  // prompt e a IA era proibida de citar bônus — então a apresentação nunca
++  // mencionava os 3 bônus. Fonte: campo dedicado `bonuses`, senão
++  // `pricing.offers`, senão nada (nunca inventar).
++  const bonuses = list(product.bonuses).length
++    ? list(product.bonuses)
++    : list(product.pricing?.offers);
+   const paymentConditions = list(product.payment_conditions);
+   const restrictions = list(product.commercial_restrictions);
+   const sections = [
+@@ -18,6 +25,9 @@ export function buildGuidedAgentPrompt(
+     clean(product.description) ? `Descrição: ${clean(product.description)}` : '',
+     clean(product.target_audience) ? `Público indicado: ${clean(product.target_audience)}` : '',
+     benefits.length ? `Benefícios confirmados:\n- ${benefits.join('\n- ')}` : '',
++    bonuses.length
++      ? `Bônus inclusos (cite-os na apresentação, como parte da oferta):\n- ${bonuses.join('\n- ')}`
++      : '',
+     differentials.length ? `Diferenciais:\n- ${differentials.join('\n- ')}` : '',
+     clean(product.pricing?.cash_price) ? `Preço: ${clean(product.pricing?.cash_price)}` : '',
+     clean(product.pricing?.installments) ? `Parcelamento: ${clean(product.pricing?.installments)}` : '',
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 6bdea65..5469e53 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -119,6 +119,9 @@ export interface StructuredProductData {
+   description?: string;
+   target_audience?: string;
+   benefits?: string[];
++  /** Bônus inclusos na oferta (ex.: planner, guia, cartões). A IA só pode
++      citar bônus que estejam cadastrados aqui ou em pricing.offers. */
++  bonuses?: string[];
+   differentials?: string[];
+   pricing?: {
+     cash_price?: string;

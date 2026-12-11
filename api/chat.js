@@ -184,6 +184,25 @@ export default async function handler(req, res) {
       productContext.price ||
       '';
 
+    // BÔNUS INCLUSOS (10/12/2026): antes, os bônus nunca chegavam ao prompt
+    // do sistema — a IA era proibida de citá-los e a apresentação não os
+    // mencionava. Fonte: campo `bonuses`, senão `pricing.offers`, do snapshot
+    // publicado > config ativa > dados do simulador. Nunca inventar.
+    const pickBonuses = (sd) => {
+      if (!sd || typeof sd !== 'object') return [];
+      const direct = Array.isArray(sd.bonuses) ? sd.bonuses : [];
+      const offers = Array.isArray(sd.pricing?.offers) ? sd.pricing.offers : [];
+      return [...direct, ...offers]
+        .map((b) => String(b || '').trim())
+        .filter(Boolean);
+    };
+    const approvedBonuses =
+      pickBonuses(published?.structured_data).length > 0
+        ? pickBonuses(published?.structured_data)
+        : pickBonuses(activeConfig?.structured_data).length > 0
+          ? pickBonuses(activeConfig?.structured_data)
+          : pickBonuses(clientStructuredData);
+
     const hasPixManual =
       Boolean(published?.payment_config?.pixManual?.enabled) &&
       Boolean(published?.payment_config?.pixManual?.keyValue);
@@ -213,6 +232,7 @@ Preço: ${
           : '[NÃO INFORMADO PELO VENDEDOR]')
       }
 Link de Pagamento Cadastrado: ${approvedCheckoutLink ? approvedCheckoutLink : '[NENHUM LINK CADASTRADO NO MOMENTO]'}
+Bônus inclusos na oferta: ${approvedBonuses.length ? `\n- ${approvedBonuses.join('\n- ')}` : '[NENHUM BÔNUS CADASTRADO — não cite nenhum bônus]'}
 Pix manual no próprio chat: ${
         hasPixManual
           ? `DISPONÍVEL (chave ${published?.payment_config?.pixManual?.keyType || 'pix'}: ${published?.payment_config?.pixManual?.keyValue}). O botão de pagamento aparece automaticamente no chat; não precisa digitar a chave na conversa.`
@@ -240,10 +260,11 @@ ${availableImages.length
 
 --- DIRETRIZES DE ATENDIMENTO E COMPORTAMENTO ---
 1. Use as informações cadastradas pelo vendedor como sua única fonte de verdade sobre o produto, benefícios, diferenciais e preços.
-2. Faça perguntas relevantes, preferencialmente uma de cada vez, para entender a real necessidade do comprador.
-3. Trate objeções com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefícios aprovados do produto.
-4. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenção clara de compra ou solicitação direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
-5. Quando houver intenção clara de compra:
+2. Ao apresentar a oferta, cite os bônus inclusos listados em "Bônus inclusos na oferta" (se houver algum cadastrado). Nunca cite bônus que não estejam nessa lista.
+3. Faça perguntas relevantes, preferencialmente uma de cada vez, para entender a real necessidade do comprador.
+4. Trate objeções com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefícios aprovados do produto.
+5. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenção clara de compra ou solicitação direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
+6. Quando houver intenção clara de compra:
    - Se existir link de pagamento (${approvedCheckoutLink ? 'SIM' : 'NÃO'}) ou Pix manual configurado (${hasPixManual ? 'SIM' : 'NÃO'}), sinalize o fechamento com a tag [TRIGGER_CHECKOUT] e diga em uma frase curta que o pagamento seguro já está disponível no chat.
    - Se NENHUMA forma de pagamento estiver cadastrada, informe com transparência: "O link de pagamento ainda está sendo preparado pela nossa equipe. Caso queira, posso tirar mais dúvidas sobre o produto enquanto isso!"
 6. NUNCA invente descontos, bônus, parcelamentos ou valores que não estejam expressamente descritos nas informações do produto.

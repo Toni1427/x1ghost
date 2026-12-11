@@ -11,6 +11,13 @@ export function buildGuidedAgentPrompt(
   );
   const benefits = list(product.benefits);
   const differentials = list(product.differentials);
+  // BÔNUS INCLUSOS (10/12/2026): antes, `pricing.offers` nunca entrava no
+  // prompt e a IA era proibida de citar bônus — então a apresentação nunca
+  // mencionava os 3 bônus. Fonte: campo dedicado `bonuses`, senão
+  // `pricing.offers`, senão nada (nunca inventar).
+  const bonuses = list(product.bonuses).length
+    ? list(product.bonuses)
+    : list(product.pricing?.offers);
   const paymentConditions = list(product.payment_conditions);
   const restrictions = list(product.commercial_restrictions);
   const sections = [
@@ -18,6 +25,9 @@ export function buildGuidedAgentPrompt(
     clean(product.description) ? `Descrição: ${clean(product.description)}` : '',
     clean(product.target_audience) ? `Público indicado: ${clean(product.target_audience)}` : '',
     benefits.length ? `Benefícios confirmados:\n- ${benefits.join('\n- ')}` : '',
+    bonuses.length
+      ? `Bônus inclusos (cite-os na apresentação, como parte da oferta):\n- ${bonuses.join('\n- ')}`
+      : '',
     differentials.length ? `Diferenciais:\n- ${differentials.join('\n- ')}` : '',
     clean(product.pricing?.cash_price) ? `Preço: ${clean(product.pricing?.cash_price)}` : '',
     clean(product.pricing?.installments) ? `Parcelamento: ${clean(product.pricing?.installments)}` : '',

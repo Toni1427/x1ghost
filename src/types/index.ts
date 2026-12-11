@@ -119,6 +119,9 @@ export interface StructuredProductData {
   description?: string;
   target_audience?: string;
   benefits?: string[];
+  /** Bônus inclusos na oferta (ex.: planner, guia, cartões). A IA só pode
+      citar bônus que estejam cadastrados aqui ou em pricing.offers. */
+  bonuses?: string[];
   differentials?: string[];
   pricing?: {
     cash_price?: string;
