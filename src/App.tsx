@@ -8,6 +8,7 @@ import { ChatContainer } from './components/chat/ChatContainer';
 import { PublicChatPage } from './components/chat/PublicChatPage';
 import { FlowBuilder } from './components/admin/FlowBuilder';
 import { OrdersPanel } from './components/admin/OrdersPanel';
+import { AgentsPanel } from './components/admin/AgentsPanel';
 import { SmartGenerator } from './components/admin/SmartGenerator';
 import { AuthPage } from './components/auth/AuthPage';
 import { SubscriptionBlockedModal } from './components/auth/SubscriptionBlockedModal';
@@ -76,7 +77,7 @@ type DashboardUser = {
 const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> = ({ user, isDevMode = false }) => {
   const [flow, setFlow] = useState<FlowConfig>(defaultFlow);
   const [language, setLanguage] = useState<SupportedLanguage>(detectLanguage());
-  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'smart-generator' | 'checkout'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'builder' | 'orders' | 'smart-generator' | 'checkout' | 'agentes'>('chat');
   const [isMobileFrame, setIsMobileFrame] = useState(true);
   const [chatKey, setChatKey] = useState(0);
   const [isServerBlocked, setIsServerBlocked] = useState(false);
@@ -311,6 +312,18 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
             </button>
 
             <button
+              onClick={() => setActiveTab('agentes')}
+              className={`whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
+                activeTab === 'agentes'
+                  ? 'bg-black text-[#00FF00] border border-[#00FF00]/50 shadow-[0_0_8px_rgba(0,255,0,0.3)] font-bold'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+              <span>Meus Agentes</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('checkout')}
               className={`whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shrink-0 ${
                 activeTab === 'checkout'
@@ -426,6 +439,12 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 <Cpu className="w-4 h-4 shrink-0" /> Gerador Smart X1
               </button>
               <button
+                onClick={() => { setActiveTab('agentes'); setIsMobileMenuOpen(false); }}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'agentes' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
+              >
+                <ShoppingCart className="w-4 h-4 shrink-0" /> Meus Agentes
+              </button>
+              <button
                 onClick={() => { setActiveTab('checkout'); setIsMobileMenuOpen(false); }}
                 className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm font-semibold transition-all ${activeTab === 'checkout' ? 'bg-black text-[#00FF00] border border-[#00FF00]/50' : 'text-gray-300 hover:bg-[#1a1a1a]'}`}
               >
@@ -511,6 +530,12 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
         {activeTab === 'smart-generator' && (
           <div className="w-full h-full">
             <SmartGenerator activeLanguage={language} />
+          </div>
+        )}
+
+        {activeTab === 'agentes' && (
+          <div className="w-full h-full">
+            <AgentsPanel />
           </div>
         )}
 

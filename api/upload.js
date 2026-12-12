@@ -1,5 +1,5 @@
 import { put } from '@vercel/blob';
-import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets } from '../../server/src/supabaseStorage.js';
+import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets } from '../server/src/supabaseStorage.js';
 
 /**
  * Upload de arquivos (áudio, imagem, PDF) para o funil.

@@ -28,6 +28,7 @@ import chatHandler from '../../api/chat.js';
 import paymentHandler from '../../api/payment.js';
 import smartGeneratorHandler from '../../api/smart-generator.js';
 import testEmailHandler from '../../api/test-email.js';
+import agentsHandler from '../../api/agents.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -457,6 +458,8 @@ app.get('/api/session/status', (req, res) => {
 app.get('/api/events', (req, res) => {
   res.json(eventsLog);
 });
+
+app.use('/api/agents', agentsHandler);
 
 app.listen(PORT, () => {
   console.log(`�a� X1 GHOST Server running on port ${PORT}`);

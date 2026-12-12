@@ -4,6 +4,10 @@
   "outputDirectory": "dist",
   "routes": [
     {
+      "src": "/api/agents/(.*)",
+      "dest": "/api/agents.js?path=$1"
+    },
+    {
       "src": "/api/payment/(.*)",
       "dest": "/api/payment.js?action=$1"
     },
