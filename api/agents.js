@@ -6,6 +6,11 @@ import {
   updatePublicationData,
   savePublication,
 } from '../server/src/publicationStore.js';
+import {
+  hasActiveSubscription,
+  getPlanLimits,
+  listPlans,
+} from '../server/src/subscriptionStore.js';
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL ||
@@ -184,6 +189,38 @@ export default async function handler(req, res) {
   const action = parts[1] || null;
 
   /* ========================================================================
+     GET /api/agents/subscription — plano, limite e uso do vendedor
+     ======================================================================== */
+  if (req.method === 'GET' && agentId === 'subscription' && !action) {
+    const { active, plan, subscription, reason } = await hasActiveSubscription(userId);
+    const limit = plan ? getPlanLimits(plan) : 0;
+
+    let activeCount = 0;
+    if (usingMemory) {
+      activeCount = memoryCountActive(userId);
+    } else if (supabase) {
+      const { count } = await supabase
+        .from('agents')
+        .select('id', { count: 'exact', head: true })
+        .eq('seller_id', userId)
+        .eq('status', 'active');
+      activeCount = count || 0;
+    }
+
+    return responder(res, 200, {
+      hasActiveSubscription: active,
+      plan,
+      status: subscription?.status || null,
+      activeAgentsLimit: limit,
+      activeAgentsCount: activeCount,
+      canCreateMore: active && activeCount < limit,
+      reason,
+      currentPeriodEnd: subscription?.current_period_end || null,
+      plans: listPlans(),
+    });
+  }
+
+  /* ========================================================================
      GET /api/agents — lista agentes do vendedor
      ======================================================================== */
   if (req.method === 'GET' && !agentId) {
@@ -219,8 +256,29 @@ export default async function handler(req, res) {
       return responder(res, 400, { error: 'Campos obrigatórios: slug, product_name, initial_greeting, price_cents, checkout_link.' });
     }
 
-    // 1️⃣ Limite de agentes ativos (máximo 3)
+    // 1️⃣ Trava de assinatura: só vendedores com plano ativo criam agentes.
+    // Em memória (dev/testes sem Supabase) a trava não aplica — é o modo permissivo.
     let activeCount = 0;
+    let activeAgentsLimit = 3;
+    if (!usingMemory && supabase) {
+      const { active, plan, reason } = await hasActiveSubscription(userId);
+      if (!active) {
+        const messages = {
+          sem_plano: 'Você não tem um plano ativo. Assine o Essencial ou Profissional para criar agentes.',
+          cancelado: 'Sua assinatura foi cancelada. Reative o plano para criar agentes.',
+          vencido: 'Sua assinatura expirou. Renove o plano para criar agentes.',
+          inativo: 'Sua assinatura está inativa. Regularize o plano para criar agentes.',
+        };
+        return responder(res, 403, {
+          error: messages[reason] || 'Assinatura inativa. Regularize o plano para criar agentes.',
+          reason,
+          plans: listPlans(),
+        });
+      }
+      activeAgentsLimit = getPlanLimits(plan) || 0;
+    }
+
+    // 2️⃣ Limite de agentes ativos do plano (1 no Essencial, 3 no Profissional).
     if (usingMemory) {
       activeCount = memoryCountActive(userId);
     } else {
@@ -232,9 +290,11 @@ export default async function handler(req, res) {
       activeCount = count || 0;
     }
 
-    if (activeCount >= 3) {
+    if (activeCount >= activeAgentsLimit) {
       return responder(res, 403, {
-        error: 'Seu plano permite até 3 agentes. Faça upgrade para criar mais.',
+        error: `Seu plano permite até ${activeAgentsLimit} agente${activeAgentsLimit > 1 ? 's' : ''} ativo${activeAgentsLimit > 1 ? 's' : ''}. Faça upgrade para criar mais.`,
+        limit: activeAgentsLimit,
+        plans: listPlans(),
       });
     }
 
@@ -448,6 +508,25 @@ export default async function handler(req, res) {
     const novoStatus = agente.status === 'active' ? 'inactive' : 'active';
     const publicStatus = novoStatus === 'active' ? 'active' : 'paused';
     const now = new Date().toISOString();
+
+    // Trava de assinatura ao LIGAR: só planos ativos reativam agentes.
+    // Desligar é sempre permitido. Em memória (dev/testes) a trava não aplica.
+    if (novoStatus === 'active' && !usingMemory && supabase) {
+      const { active, reason } = await hasActiveSubscription(userId);
+      if (!active) {
+        const messages = {
+          sem_plano: 'Você não tem um plano ativo. Assine o Essencial ou Profissional para ligar agentes.',
+          cancelado: 'Sua assinatura foi cancelada. Reative o plano para ligar agentes.',
+          vencido: 'Sua assinatura expirou. Renove o plano para ligar agentes.',
+          inativo: 'Sua assinatura está inativa. Regularize o plano para ligar agentes.',
+        };
+        return responder(res, 403, {
+          error: messages[reason] || 'Assinatura inativa. Regularize o plano para ligar agentes.',
+          reason,
+          plans: listPlans(),
+        });
+      }
+    }
 
     if (usingMemory) {
       memoryUpdate(userId, agentId, { status: novoStatus, updated_at: now });

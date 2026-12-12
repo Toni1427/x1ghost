@@ -1,4 +1,5 @@
 import { validateBackendPaymentUrl } from '../../server/src/extractorService.js';
+import { createClient } from '@supabase/supabase-js';
 import {
   loadPublication,
   registerInMemory,
@@ -28,6 +29,27 @@ export const getPublishedAttendanceAsync = async (slug) => {
 };
 
 const DEMO_SLUGS = new Set(['demo', 'atendimento-oficial', 'oficial', 'preview']);
+
+function envSupabase(...names) {
+  for (const name of names) {
+    const value = process.env[name];
+    if (value && String(value).trim()) return String(value).trim();
+  }
+  return '';
+}
+
+function getSupabase() {
+  const url = envSupabase('SUPABASE_URL', 'VITE_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
+  const key = envSupabase('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
+  if (!url || !key) return null;
+  try {
+    return createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  } catch {
+    return null;
+  }
+}
 
 function buildDemoAttendance(slug) {
   return {
@@ -150,6 +172,29 @@ export default async function handler(req, res) {
         status: 'not_found',
         error: 'Atendimento não encontrado. Verifique o link digitado.',
       });
+    }
+
+    // Desligar o agente interrompe a conversa aberta: o servidor confere o
+    // status do agente na tabela agents a cada carregamento do link público.
+    // Mesmo que a publicação ainda reflita 'active', um agente desligado
+    // bloqueia o acesso do comprador.
+    if (attendance.seller_id && attendance.slug) {
+      const supabase = getSupabase();
+      if (supabase) {
+        const { data: agente, error: agenteError } = await supabase
+          .from('agents')
+          .select('id, status')
+          .eq('slug', attendance.slug)
+          .eq('seller_id', attendance.seller_id)
+          .maybeSingle();
+        if (!agenteError && agente && agente.status !== 'active') {
+          return res.status(200).json({
+            success: false,
+            status: 'deactivated',
+            error: 'Este atendimento está temporariamente desativado pelo responsável.',
+          });
+        }
+      }
     }
 
     if (attendance.status === 'deactivated' || attendance.status === 'paused') {

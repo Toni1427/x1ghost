@@ -20,6 +20,10 @@
       "dest": "/api/payment.js?action=$1"
     },
     {
+      "src": "/api/kiwify-webhook",
+      "dest": "/api/webhook.js"
+    },
+    {
       "src": "/api/reverse-engineer",
       "dest": "/api/engenharia-reversa.js"
     },

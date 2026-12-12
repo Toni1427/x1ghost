@@ -71,6 +71,39 @@ export async function verifyUserSubscription(userId) {
 }
 
 /**
+ * Resolve o seller_id (ID do usuário Clerk) a partir do email do comprador.
+ * Usado pelo webhook da Kiwify para vincular a compra ao vendedor sem expor
+ * seller_id na URL.
+ * @returns {{ sellerId: string|null, email: string|null, reason: string|null }}
+ */
+export async function resolveSellerIdByEmail(email) {
+  const headers = getClerkHeaders();
+  if (!headers || !email) {
+    return { sellerId: null, email: email || null, reason: 'CLERK_SECRET_KEY não configurado ou email ausente.' };
+  }
+  try {
+    const searchRes = await fetch(
+      `${CLERK_API_BASE}/users?email_address=${encodeURIComponent(email.trim().toLowerCase())}`,
+      { headers }
+    );
+    if (!searchRes.ok) {
+      return { sellerId: null, email, reason: `Falha ao consultar Clerk: HTTP ${searchRes.status}` };
+    }
+    const users = await searchRes.json();
+    if (users && users.length > 0) {
+      return {
+        sellerId: users[0].id,
+        email: users[0].email_addresses?.[0]?.email_address || email,
+        reason: null,
+      };
+    }
+    return { sellerId: null, email, reason: 'Usuário não encontrado no Clerk para este email.' };
+  } catch (error) {
+    return { sellerId: null, email, reason: error.message };
+  }
+}
+
+/**
  * Updates a user's subscription status in Clerk based on Kirvano events
  * @param {string} email - Customer email
  * @param {'active' | 'inactive'} status - Subscription status

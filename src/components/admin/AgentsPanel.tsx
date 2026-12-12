@@ -8,6 +8,9 @@ import {
   FileText,
   Banknote,
   Check,
+  AlertTriangle,
+  CreditCard,
+  RefreshCw,
 } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -27,6 +30,28 @@ type Agent = {
   updated_at: string;
 };
 
+type Plan = {
+  id: string;
+  name: string;
+  priceCents: number;
+  priceFormatted: string;
+  interval: string;
+  activeAgentsLimit: number;
+  description: string;
+};
+
+type Subscription = {
+  hasActiveSubscription: boolean;
+  plan: string | null;
+  status: string | null;
+  activeAgentsLimit: number;
+  activeAgentsCount: number;
+  canCreateMore: boolean;
+  reason: string | null;
+  currentPeriodEnd: string | null;
+  plans: Plan[];
+};
+
 type AgentsPanelProps = {
   userId: string;
 };
@@ -41,6 +66,8 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [snack, setSnack] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(true);
 
   const authHeaders = (extra: Record<string, string> = {}) => ({
     'x-user-id': userId,
@@ -64,6 +91,17 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     created_at: agent.created_at || new Date().toISOString(),
     updated_at: agent.updated_at || new Date().toISOString(),
   });
+
+  const formatDateBR = (iso: string | null) => {
+    if (!iso) return '-';
+    try {
+      return new Date(iso).toLocaleDateString('pt-BR');
+    } catch {
+      return '-';
+    }
+  };
+
+  const activeAgentsCount = agents.filter((a) => a.status === 'active').length;
 
   const fetchAgents = useCallback(async () => {
     if (!userId) {
@@ -90,14 +128,42 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     }
   }, [userId]);
 
+  const fetchSubscription = useCallback(async () => {
+    if (!userId) {
+      setSubscriptionLoading(false);
+      return;
+    }
+    setSubscriptionLoading(true);
+    try {
+      const res = await fetch('/api/agents/subscription', {
+        headers: authHeaders(),
+      });
+      if (!res.ok) {
+        // Sem backend de assinatura configurado ainda: segue sem bloqueio.
+        setSubscription(null);
+        return;
+      }
+      const data = await res.json();
+      setSubscription(data);
+    } catch (err) {
+      console.warn('[AgentsPanel] Falha ao carregar assinatura:', err);
+      setSubscription(null);
+    } finally {
+      setSubscriptionLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     fetchAgents();
-  }, [fetchAgents]);
+    fetchSubscription();
+  }, [fetchAgents, fetchSubscription]);
 
   const showSnack = (message: string, severity: 'success' | 'error') => {
     setSnack({ message, severity });
     setTimeout(() => setSnack(null), 4000);
   };
+
+  const canCreateMore = subscription?.canCreateMore ?? true;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +190,13 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
         throw new Error('Preencha todos os campos obrigatórios.');
       }
 
+      // Bloqueia localmente se já atingiu o limite do plano (evita chamada inútil).
+      if (!canCreateMore) {
+        throw new Error(
+          `Seu plano permite até ${subscription?.activeAgentsLimit} agente ativo. Faça upgrade para criar mais.`
+        );
+      }
+
       const res = await fetch('/api/agents', {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
@@ -138,6 +211,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
       setOpenCreate(false);
       showSnack('Agente criado com sucesso.', 'success');
       fetchAgents();
+      fetchSubscription();
     } catch (err: any) {
       showSnack(err?.message || 'Erro ao criar agente.', 'error');
     } finally {
@@ -182,6 +256,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
       setEditingAgent(null);
       showSnack('Agente atualizado com sucesso.', 'success');
       fetchAgents();
+      fetchSubscription();
     } catch (err: any) {
       showSnack(err?.message || 'Erro ao atualizar agente.', 'error');
     } finally {
@@ -190,6 +265,14 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
   };
 
   const handleToggle = async (agent: Agent) => {
+    // Não permite ligar se não há plano ativo e o agente está desligado.
+    if (agent.status !== 'active' && !subscription?.hasActiveSubscription) {
+      showSnack(
+        'Você não tem um plano ativo. Assine o Essencial ou Profissional para ligar agentes.',
+        'error'
+      );
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/agents/${agent.id}/toggle`, {
@@ -204,6 +287,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
 
       showSnack(data.message || 'Status alterado.', 'success');
       fetchAgents();
+      fetchSubscription();
     } catch (err: any) {
       showSnack(err?.message || 'Erro ao alterar status.', 'error');
     } finally {
@@ -237,6 +321,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
       setDeleteTarget(null);
       showSnack('Agente excluído.', 'success');
       fetchAgents();
+      fetchSubscription();
     } catch (err: any) {
       setDeleteTarget(null);
       showSnack(err?.message || 'Erro ao excluir agente.', 'error');
@@ -249,6 +334,102 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     if (typeof window === 'undefined') return '';
     return `${window.location.origin}/c/${slug}`;
   };
+
+  const selectedPlan = subscription?.plans?.find((p) => p.id === subscription?.plan);
+  const hasActiveSubscription = Boolean(subscription?.hasActiveSubscription);
+
+  // Tela de assinatura: exibida quando o vendedor não tem plano ativo.
+  if (!hasActiveSubscription && !subscriptionLoading) {
+    const reasonLabel: Record<string, string> = {
+      sem_plano: 'Você ainda não possui um plano ativo.',
+      cancelado: 'Sua assinatura foi cancelada.',
+      vencido: 'Sua assinatura expirou.',
+      inativo: 'Sua assinatura está inativa.',
+    };
+
+    return (
+      <ErrorBoundary fallback={
+        <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-black text-slate-300">
+          <div className="bg-[#dc2626]/10 border border-[#dc2626]/30 rounded-2xl p-8 max-w-md w-full">
+            <h2 className="text-xl font-bold text-white mb-2">Não foi possível carregar a assinatura</h2>
+            <p className="text-sm text-slate-400 mb-6">{error || 'Erro inesperado.'}</p>
+            <button
+              onClick={() => {
+                setError(null);
+                fetchSubscription();
+              }}
+              className="bg-[#00FF00] text-black px-4 py-2 rounded-xl font-bold hover:bg-[#33FF33] transition-colors"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        </div>
+      }>
+        <div className="h-full bg-black text-slate-100 p-4 md:p-8 overflow-y-auto">
+          <div className="max-w-2xl mx-auto space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00a884]/10 border border-[#00a884]/40 text-[#00a884] text-xs font-black uppercase tracking-wider mb-2">
+                  ASSINATURA NECESSÁRIA
+                </div>
+                <h2 className="text-2xl font-black text-white flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-[#00FF00]" />
+                  Assine um plano para criar agentes
+                </h2>
+                <p className="text-xs text-gray-400 mt-1">
+                  {reasonLabel[subscription?.reason || 'sem_plano']}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#0c0c0c] border border-[#1f1f1f] rounded-2xl p-8 text-center">
+              <AlertTriangle className="w-10 h-10 text-[#fbbf24] mx-auto mb-4" />
+              <h3 className="font-bold text-white mb-2">Sem plano ativo</h3>
+              <p className="text-gray-400 mb-6">
+                Sem uma assinatura ativa, seus agentes existentes ficam pausados e
+                não é possível criar novos agentes. Escolha um plano abaixo:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                {(subscription?.plans || []).map((plan) => (
+                  <button
+                    key={plan.id}
+                    onClick={() => {
+                      const url = plan.id === 'profissional'
+                        ? 'https://pay.kiwify.com.br/PEkfmo3'
+                        : 'https://pay.kiwify.com.br/PEkfmo3';
+                      showSnack(
+                        `Acesse o checkout do plano ${plan.name} para concluir a assinatura.`,
+                        'success'
+                      );
+                      if (typeof window !== 'undefined') window.open(url, '_blank');
+                    }}
+                    className="flex flex-col items-center p-4 rounded-xl border border-[#262626] bg-[#0a0a0a] hover:border-[#00FF00]/50 transition-colors"
+                  >
+                    <div className="text-[#00FF00] font-bold mb-1">
+                      {plan.priceFormatted}
+                    </div>
+                    <div className="text-[10px] text-gray-500 mb-2">
+                      {plan.interval === 'month' ? '/mês' : ''}
+                    </div>
+                    <div className="text-xs font-medium text-white mb-1">
+                      {plan.activeAgentsLimit} agente{plan.activeAgentsLimit > 1 ? 's' : ''} ativo{' '}
+                    </div>
+                    <div className="text-[10px] text-gray-400">
+                      {plan.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-500">
+                Após o pagamento aprovado via Kiwify, a assinatura é ativada automaticamente.
+                Você também pode ativar manualmente no SQL Editor do Supabase (veja docs/sql/subscriptions.sql).
+              </p>
+            </div>
+          </div>
+        </div>
+      </ErrorBoundary>
+    );
+  }
 
   // Tela de erro amigável quando algo falhou ao carregar
   if (error) {
@@ -276,7 +457,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     );
   }
 
-  if (loading) {
+  if (loading || subscriptionLoading) {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-[#00FF00]/30 border-t-[#00FF00] rounded-full animate-spin" />
@@ -309,7 +490,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
       <div className="h-full bg-black text-slate-100 p-4 md:p-8 overflow-y-auto">
         <div className="max-w-5xl mx-auto space-y-6">
 
-          {/* Header */}
+          {/* Header com controle de plano */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00a884]/10 border border-[#00a884]/40 text-[#00a884] text-xs font-black uppercase tracking-wider mb-2">
@@ -324,20 +505,88 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                 <code className="bg-[#1a1a1a] px-1.5 py-0.5 rounded text-[#00FF00] text-[10px]">
                   {`/c/<slug>`}
                 </code>
-                . Máximo de 3 agentes ativos por conta.
+                .
               </p>
+            </div>
+
+            {/* Cartão de plano */}
+            <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border bg-[#0a0a0a] text-sm">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4" />
+                <span className="font-bold text-white">
+                  {selectedPlan ? selectedPlan.name : 'Sem plano'}
+                </span>
+                {subscription?.status && (
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                      subscription.status === 'active'
+                        ? 'bg-[#00a884]/10 text-[#00a884] border border-[#00a884]/30'
+                        : 'bg-[#dc2626]/10 text-[#dc2626] border border-[#dc2626]/30'
+                    }`}
+                  >
+                    {subscription.status === 'active' ? 'Ativo' : 'Inativo'}
+                  </span>
+                )}
+              </div>
+              {subscription?.currentPeriodEnd && (
+                <span className="text-gray-400">
+                  Vence: {formatDateBR(subscription.currentPeriodEnd)}
+                </span>
+              )}
+              {subscription?.hasActiveSubscription && subscription?.canCreateMore === false && (
+                <button
+                  onClick={() => {
+                    const url = 'https://pay.kiwify.com.br/PEkfmo3';
+                    showSnack('Acesse o checkout para fazer upgrade do seu plano.', 'success');
+                    if (typeof window !== 'undefined') window.open(url, '_blank');
+                  }}
+                  className="text-[10px] font-bold text-[#00FF00] hover:underline ml-2"
+                >
+                  Fazer upgrade
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border bg-[#0a0a0a] text-[11px]">
+              <span className="font-bold text-white">
+                {activeAgentsCount}/{subscription?.activeAgentsLimit || 3}
+              </span>
+              <span className="text-gray-400">agentes ativos</span>
+              {!canCreateMore && (
+                <span className="text-[#dc2626] font-bold">Limite atingido</span>
+              )}
             </div>
 
             <button
               onClick={() => setOpenCreate(true)}
-              disabled={saving}
+              disabled={saving || !canCreateMore}
               className={`flex items-center gap-2 bg-[#00FF00] text-black hover:bg-[#33FF33] font-bold rounded-xl px-4 py-2 text-sm transition-all disabled:opacity-60 ${
-                saving ? 'opacity-60 cursor-not-allowed' : ''
+                saving || !canCreateMore ? 'opacity-60 cursor-not-allowed' : ''
               }`}
             >
-              <Plus className="w-4 h-4" /> Novo Agente
+              <Plus className="w-4 h-4" />
+              {canCreateMore ? 'Novo Agente' : 'Limite atingido'}
             </button>
           </div>
+
+          {/* Aviso quando sem plano ativo (mesmo com agentes cadastrados) */}
+          {!subscription?.hasActiveSubscription && agents.length > 0 && (
+            <div className="bg-[#dc2626]/10 border border-[#dc2626]/30 rounded-xl p-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-[#dc2626] flex-shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-bold text-white text-sm">Assinatura inativa</h3>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Seus agentes existentes ficam{' '}
+                    {subscription?.reason === 'sem_plano'
+                      ? 'pausados porque você não tem um plano ativo.'
+                      : `pausados (assinatura ${subscription?.reason ?? 'sem_plano'}).`}
+                    Regularize a assinatura para reativá-los.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Lista de agentes em cartões */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -346,7 +595,9 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                 <FileText className="w-12 h-12 text-gray-600 mx-auto mb-3" />
                 <h3 className="font-bold text-white mb-1">Nenhum agente ainda</h3>
                 <p className="text-xs text-gray-400">
-                  Clique em "Novo Agente" para criar seu primeiro atendimento de vendas.
+                  {canCreateMore
+                    ? 'Clique em "Novo Agente" para criar seu primeiro atendimento de vendas.'
+                    : 'Você atingiu o limite de agentes do seu plano. Faça upgrade para criar mais.'}
                 </p>
               </div>
             ) : (
@@ -426,7 +677,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                     <div className="flex items-center gap-2 w-full mb-2">
                       <button
                         onClick={() => handleToggle(agent)}
-                        disabled={saving}
+                        disabled={saving || (!subscription?.hasActiveSubscription && agent.status !== 'active')}
                         className={`relative inline-flex w-12 h-6 items-center rounded-full transition-colors focus:outline-none ${
                           agent.status === 'active'
                             ? 'bg-[#00FF00]'
@@ -588,7 +839,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || !canCreateMore}
                   className="flex-1 bg-[#00FF00] text-black hover:bg-[#33FF33] rounded-xl px-4 py-2 font-bold text-sm transition-colors disabled:opacity-60"
                 >
                   {saving ? 'Criando…' : 'Criar Agente'}
@@ -772,7 +1023,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
               {snack.severity === 'success' ? (
                 <Check className="w-4 h-4" />
               ) : (
-                <AlertCircle className="w-4 h-4" />
+                <AlertTriangle className="w-4 h-4" />
               )}
               <span>{snack.message}</span>
             </div>
@@ -782,15 +1033,3 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     </ErrorBoundary>
   );
 };
-
-type AlertCircleProps = {
-  className?: string;
-};
-
-function AlertCircle({ className }: AlertCircleProps) {
-  return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.859-3.207l-.309-.767a2 2 0 0 0-1.859-2.224l-2.302-1.535a2 2 0 0 0-2.302 0l-2.302 1.535a2 2 0 0 0-1.859 2.224l-.309.767c-.643 1.54.319 3.207 1.859 3.207z" />
-    </svg>
-  );
-}

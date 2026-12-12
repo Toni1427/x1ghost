@@ -1,24 +1,264 @@
-import { syncKirvanoToClerk } from '../server/src/clerkService.js';
+import {
+  verifyProviderWebhookSignature,
+} from '../server/src/paymentWebhookSecurity.js';
+import {
+  saveSubscription,
+  savePendingLink,
+} from '../server/src/subscriptionStore.js';
+import {
+  syncKirvanoToClerk,
+  resolveSellerIdByEmail,
+} from '../server/src/clerkService.js';
+
+/**
+ * Webhook de pagamento multi-gateway do X1 Ghost.
+ *
+ * Trata Kiwify com regras específicas (sem seller_id/plan na URL):
+ *   - O plano vem do produto/oferta da Kiwify (IDs mapeados por env var).
+ *   - O vendedor é reconhecido pelo email da compra == email do login (Clerk).
+ *   - Se o email não casar com nenhum seller_id cadastrado, grava como
+ *     pendente de vínculo em public.subscription_pending_links.
+ *   - Valida o token do webhook (x-kiwify-token == KIWIFY_WEBHOOK_SECRET) em
+ *     toda chamada.
+ *
+ * Outros gateways (Kirvano, etc.) mantêm o comportamento anterior.
+ *
+ * Variáveis de ambiente necessárias (Kiwify):
+ *   - KIWIFY_WEBHOOK_SECRET: token compartilhado configurado na Kiwify.
+ *   - KIWIFY_PRODUCT_ESSENCIAL_ID: ID do produto Essencial (R$ 59,90) na Kiwify.
+ *   - KIWIFY_PRODUCT_PROFISSIONAL_ID: ID do produto Profissional (R$ 89,90) na Kiwify.
+ *   - CLERK_SECRET_KEY: para resolver email → seller_id e sincronizar metadados.
+ */
+
+export const config = { api: { bodyParser: false } };
+
+function isApprovedEvent(eventType) {
+  return [
+    'purchase_approved', 'compra_aprovada', 'sale_approved', 'pix_paid',
+    'order.approved', 'order_approved', 'approved', 'paid',
+    'transaction.approved', 'payment.approved', 'payment_confirmed',
+    'checkout.session.async_payment_succeeded', 'payment_intent.succeeded',
+    'charge.paid',
+  ].includes(eventType);
+}
+
+function isRevokedEvent(eventType) {
+  return [
+    'refund', 'reembolso', 'chargeback', 'subscription_canceled', 'cancelamento',
+    'dispute_opened', 'order.refunded', 'order.charged_back', 'refunded',
+    'canceled', 'cancelled', 'payment.failed', 'charge.failed',
+    'purchase.failed', 'purchase_failed', 'refused', 'recusado',
+    'expired', 'expired_order',
+  ].includes(eventType);
+}
+
+function extractEmail(payload) {
+  const client = payload.client || payload.customer || payload.buyer || payload.data?.buyer || {};
+  return (
+    client.email ||
+    payload.email ||
+    payload.customer_email ||
+    payload.data?.buyer?.email ||
+    payload.payer?.email ||
+    ''
+  );
+}
+
+function extractTransactionId(payload) {
+  return (
+    payload.transaction_id ||
+    payload.id ||
+    payload.order_id ||
+    payload.orderId ||
+    payload.data?.id ||
+    payload.data?.transaction_id ||
+    ''
+  );
+}
+
+/**
+ * Extrai o ID do produto/oferta da Kiwify no payload.
+ */
+function extractKiwifyProductId(payload) {
+  return (
+    payload.product?.id ||
+    payload.data?.product?.id ||
+    payload.offer?.id ||
+    payload.data?.offer?.id ||
+    payload.product_id ||
+    payload.data?.product_id ||
+    ''
+  );
+}
+
+/**
+ * Mapeia o ID do produto Kiwify para o plano do X1 Ghost.
+ * Retorna null quando não há mapeamento (produto não configurado).
+ */
+function mapKiwifyProductToPlan(productId) {
+  if (!productId) return null;
+  const essencialId = String(process.env.KIWIFY_PRODUCT_ESSENCIAL_ID || '').trim();
+  const profissionalId = String(process.env.KIWIFY_PRODUCT_PROFISSIONAL_ID || '').trim();
+  if (essencialId && productId === essencialId) return 'essencial';
+  if (profissionalId && productId === profissionalId) return 'profissional';
+  return null;
+}
+
+function periodEndInDays(days = 30) {
+  const end = new Date();
+  end.setDate(end.getDate() + days);
+  return end.toISOString();
+}
+
+function priceCentsFor(plan) {
+  return plan === 'profissional' ? 8990 : 5990;
+}
+
+/* ------------------------------------------------------------------ */
+/* Kiwify — nova lógica (sem seller_id nem plan na URL)               */
+/* ------------------------------------------------------------------ */
+
+function isKiwifyRequest(req) {
+  return String(req.headers?.['x-kiwify-token'] || '').length > 0;
+}
+
+async function handleKiwifyWebhook(req, res) {
+  const secret = process.env.KIWIFY_WEBHOOK_SECRET || '';
+  if (!secret) {
+    console.error('[Kiwify Webhook] KIWIFY_WEBHOOK_SECRET não configurado.');
+    return res.status(500).json({ success: false, error: 'Webhook não configurado no servidor.' });
+  }
+
+  const payload = req.body && typeof req.body === 'object' ? req.body : {};
+
+  // Valida o token do webhook em TODA chamada.
+  const signatureCheck = verifyProviderWebhookSignature(req, payload, 'kiwify', secret);
+  if (!signatureCheck.ok) {
+    console.warn('[Kiwify Webhook] Assinatura inválida:', signatureCheck.reason);
+    return res.status(401).json({ success: false, error: signatureCheck.reason });
+  }
+
+  const eventType = (payload.event || payload.type || payload.status || '').toLowerCase();
+  const email = extractEmail(payload);
+  const productId = extractKiwifyProductId(payload);
+  const plan = mapKiwifyProductToPlan(productId);
+  const transactionId = extractTransactionId(payload);
+
+  console.log(
+    `[Kiwify Webhook] Evento: ${eventType} | produto: ${productId || '-'} | plano: ${plan || '-'} | email: ${email || '-'}`
+  );
+
+  if (!plan) {
+    return res.status(400).json({
+      success: false,
+      error: 'Produto Kiwify não mapeado para nenhum plano do X1 Ghost.',
+      hint: 'Defina KIWIFY_PRODUCT_ESSENCIAL_ID e KIWIFY_PRODUCT_PROFISSIONAL_ID nas variáveis de ambiente da Vercel.',
+      productId,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  const isApproved = isApprovedEvent(eventType);
+  const isRevoked = isRevokedEvent(eventType);
+  const status = isApproved ? 'active' : isRevoked ? 'canceled' : null;
+  const now = new Date().toISOString();
+
+  // Reconhece o vendedor pelo email da compra == email do login (Clerk).
+  const { sellerId, email: resolvedEmail, reason } = await resolveSellerIdByEmail(email);
+
+  if (sellerId && status) {
+    // 3️⃣ Aprovação → ativa (ou reativa) a assinatura do seller.
+    // 4️⃣ Revogação → cancela a assinatura do seller.
+    await saveSubscription({
+      seller_id: sellerId,
+      plan,
+      status,
+      price_cents: priceCentsFor(plan),
+      current_period_start: now,
+      current_period_end: isApproved ? periodEndInDays(30) : now,
+      canceled_at: isRevoked ? now : null,
+      updated_at: now,
+    });
+
+    if (resolvedEmail) {
+      try {
+        await syncKirvanoToClerk(resolvedEmail, isApproved ? 'active' : 'inactive', {
+          event: eventType,
+          plan,
+          transactionId,
+          gateway: 'kiwify',
+        });
+      } catch (clerkErr) {
+        console.warn('[Kiwify Webhook] Falha ao sincronizar com Clerk:', clerkErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      received: true,
+      event: eventType,
+      plan,
+      status,
+      sellerId,
+      email: resolvedEmail,
+      transactionId,
+      timestamp: now,
+    });
+  }
+
+  // Email não casou com nenhum seller_id cadastrado → guarda como pendente de vínculo.
+  await savePendingLink({ email, productId, plan, eventType, sellerId: null });
+
+  return res.status(202).json({
+    received: true,
+    event: eventType,
+    plan,
+    status: 'pending_link',
+    email,
+    reason: reason || 'Email não vinculado a nenhum vendedor cadastrado. Aguarde o vínculo manual do dono.',
+    timestamp: now,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Outros gateways — comportamento anterior (multi-gateway genérico) */
+/* ------------------------------------------------------------------ */
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader(
+    'Access-Control-Allow-Methods',
+    'GET,POST,OPTIONS,PATCH,DELETE,PUT'
+  );
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-kiwify-token, x-webhook-secret'
   );
 
   if (req.method === 'OPTIONS') {
-    res.status(200).end();
-    return;
+    return res.status(200).end();
+  }
+
+  // Rotas dedicadas: Kiwify tem seu próprio endpoint (/api/kiwify-webhook)
+  // reescrito aqui para não criar uma nova Serverless Function.
+  if (req.method === 'GET') {
+    return res.status(200).json({
+      status: 'ok',
+      service: 'X1 GHOST Webhook',
+      note: 'Kiwify: configure esta URL no painel da Kiwify (sem seller_id nem plan na query string). O plano vem do produto comprado e o vendedor é reconhecido pelo email da compra.',
+    });
   }
 
   if (req.method !== 'POST') {
-    return res.status(200).json({ status: 'ok', service: 'X1 GHOST Multi-Gateway Webhook Serverless' });
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
+    // Detecção de Kiwify pelo header x-kiwify-token → lógica dedicada.
+    if (isKiwifyRequest(req)) {
+      return handleKiwifyWebhook(req, res);
+    }
+
     const payload = req.body || {};
     console.log('[Multi-Gateway Webhook Received]:', JSON.stringify(payload, null, 2));
 
@@ -29,7 +269,7 @@ export default async function handler(req, res) {
 
     let syncResult = null;
 
-    // 1. APROVAÇÃO DE COMPRA (LIBERAR ACESSO NO CLERK) - qualquer gateway de pagamento
+    // 1. APROVAÇÃO DE COMPRA (LIBERAR ACESSO NO CLERK) - qualquer gateway
     const isApproved =
       eventType === 'purchase_approved' ||
       eventType === 'compra_aprovada' ||
@@ -81,7 +321,7 @@ export default async function handler(req, res) {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('[Kirvano Webhook Handler Error]:', error);
+    console.error('[Webhook Handler Error]:', error);
     return res.status(500).json({ error: error.message });
   }
 }
