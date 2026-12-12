@@ -144,6 +144,7 @@ export default async function handler(req, res) {
               seller_id: published.seller_id,
               slug: published.slug,
               product_name: published.product_name || 'Meu Produto',
+              sale_mode: published.checkout_link ? 'external' : 'direct',
               status: 'active',
               created_at: published.updated_at || new Date().toISOString(),
               updated_at: new Date().toISOString(),

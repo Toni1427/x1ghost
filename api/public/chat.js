@@ -217,7 +217,7 @@ export default async function handler(req, res) {
               initial_greeting: attendance.initial_greeting || 'Olá! Como posso te ajudar?',
               price_cents: Number(attendance.price_cents) || 0,
               checkout_link: attendance.checkout_link || '',
-              sale_mode: attendance.mode || 'autonomous',
+              sale_mode: attendance.checkout_link ? 'external' : 'direct',
               status: 'active',
               created_at: attendance.updated_at || now,
               updated_at: now,
