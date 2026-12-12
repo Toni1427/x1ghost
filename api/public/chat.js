@@ -205,6 +205,7 @@ export default async function handler(req, res) {
           ? `R$ ${(attendance.price_cents / 100).toFixed(2).replace('.', ',')}`
           : undefined),
       price_cents: attendance.price_cents || undefined,
+      benefits: Array.isArray(attendance.benefits) ? attendance.benefits : undefined,
       payment_config: paymentConfig,
       defaultLanguage: attendance.defaultLanguage || 'pt',
       greeting: attendance.greeting || {

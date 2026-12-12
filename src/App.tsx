@@ -30,6 +30,7 @@ import {
   Copy,
   Check,
   ShoppingBag,
+  ShoppingCart,
   Menu,
 } from 'lucide-react';
 
@@ -535,7 +536,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
         {activeTab === 'agentes' && (
           <div className="w-full h-full">
-            <AgentsPanel />
+            <AgentsPanel userId={clerkUserId || ''} />
           </div>
         )}
 

@@ -26,7 +26,11 @@ type Agent = {
   updated_at: string;
 };
 
-export const AgentsPanel: React.FC = () => {
+type AgentsPanelProps = {
+  userId: string;
+};
+
+export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -35,10 +39,16 @@ export const AgentsPanel: React.FC = () => {
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [snack, setSnack] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
 
+  const authHeaders = (extra: Record<string, string> = {}) => ({
+    'x-user-id': userId,
+    Accept: 'application/json',
+    ...extra,
+  });
+
   const fetchAgents = useCallback(async () => {
     try {
       const res = await fetch('/api/agents', {
-        headers: { Accept: 'application/json' },
+        headers: authHeaders(),
       });
       if (!res.ok) throw new Error('Não foi possível carregar os agentes.');
       const data = await res.json();
@@ -48,7 +58,7 @@ export const AgentsPanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     fetchAgents();
@@ -85,7 +95,7 @@ export const AgentsPanel: React.FC = () => {
 
       const res = await fetch('/api/agents', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -127,7 +137,7 @@ export const AgentsPanel: React.FC = () => {
 
       const res = await fetch(`/api/agents/${editingAgent.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -152,7 +162,7 @@ export const AgentsPanel: React.FC = () => {
     try {
       const res = await fetch(`/api/agents/${agent.id}/toggle`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
       });
       const data = await res.json();
 
@@ -180,7 +190,7 @@ export const AgentsPanel: React.FC = () => {
     try {
       const res = await fetch(`/api/agents/${agent.id}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
       });
       const data = await res.json();
 

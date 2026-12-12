@@ -250,6 +250,24 @@ function buildSnapshot({ flow, userId, slug, status, previous }) {
     (flowProductName && flowProductName !== 'Meu Produto' && flowProductName) ||
     'Meu Produto';
 
+  // Bônus cadastrados na ficha do produto (estruturada ou ativa). A IA só pode
+  // citar bônus que estejam aqui — nunca inventar.
+  const structuredBenefits = Array.isArray(structuredData?.benefits) ? structuredData.benefits : [];
+  const structuredBonuses = Array.isArray(structuredData?.bonuses) ? structuredData.bonuses : [];
+  const agentActiveBenefits = Array.isArray(flow.agent_active_config?.structured_data?.benefits)
+    ? flow.agent_active_config.structured_data.benefits
+    : [];
+  const agentActiveBonuses = Array.isArray(flow.agent_active_config?.structured_data?.bonuses)
+    ? flow.agent_active_config.structured_data.bonuses
+    : [];
+  const allBenefits = [
+    ...structuredBenefits,
+    ...structuredBonuses,
+    ...agentActiveBenefits,
+    ...agentActiveBonuses,
+  ];
+  const benefits = [...new Set(allBenefits.filter(Boolean))];
+
   const defaultLanguage = SUPPORTED_LANGUAGES.includes(flow.defaultFunnelLanguage)
     ? flow.defaultFunnelLanguage
     : 'pt';
@@ -286,6 +304,7 @@ function buildSnapshot({ flow, userId, slug, status, previous }) {
     price_formatted: priceText || undefined,
     price_cents: priceCents > 0 ? priceCents : undefined,
     payment_config: paymentConfig,
+    benefits: benefits.length > 0 ? benefits : undefined,
     agent_media_library: buildMediaLibrary(flow.agent_media_library),
     defaultLanguage,
     greeting: buildGreeting(flow),
