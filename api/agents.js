@@ -284,7 +284,9 @@ export default async function handler(req, res) {
       if (insertError) return responder(res, 400, { error: insertError.message });
     }
 
-    // 3️⃣ Sincroniza com public_attendances para o link público funcionar
+    // 3️⃣ Sincroniza com public_attendances para o link público funcionar.
+    // Se falhar, devolve erro para o vendedor (não cria agente fantasma sem link).
+    let publicationSaved = false;
     try {
       await savePublication({
         slug,
@@ -299,8 +301,19 @@ export default async function handler(req, res) {
         benefits: benefits || [],
         updated_at: now,
       });
+      publicationSaved = true;
     } catch (syncErr) {
-      console.warn('[AgentsAPI] Falha ao sincronizar public_attendances:', syncErr?.message);
+      console.error('[AgentsAPI] Falha ao publicar atendimento:', syncErr?.message);
+      // Remove o agente criado se a publicação falhou, para não deixar órfão.
+      if (!usingMemory) {
+        await supabase.from('agents').delete().eq('id', novoAgente.id).eq('seller_id', userId);
+      } else {
+        memoryDelete(userId, novoAgente.id);
+      }
+      return responder(res, 503, {
+        error: 'Não foi possível publicar o atendimento público. Tente novamente.',
+        detail: syncErr?.message || String(syncErr),
+      });
     }
 
     return responder(res, 201, novoAgente);
@@ -447,7 +460,8 @@ export default async function handler(req, res) {
       if (updError) return responder(res, 400, { error: updError.message });
     }
 
-    // Sincroniza status no public_attendances para o link público refletir
+    // Sincroniza status no public_attendances para o link público refletir.
+    // Se a publicação não existe (ex: agente criado antes desta correção), cria uma nova.
     try {
       await updatePublicationData(agente.slug, userId, (pub) => ({
         ...pub,
@@ -455,7 +469,36 @@ export default async function handler(req, res) {
         updated_at: now,
       }));
     } catch (syncErr) {
-      console.warn('[AgentsAPI] Falha ao sincronizar status público:', syncErr?.message);
+      if (syncErr?.statusCode === 404) {
+        // Publicação não existe: cria do zero com o status atual do agente.
+        try {
+          await savePublication({
+            slug: agente.slug,
+            seller_id: userId,
+            status: publicStatus,
+            mode: 'autonomous',
+            product_name: agente.product_name,
+            checkout_link: agente.checkout_link,
+            price_cents: agente.price_cents,
+            initial_greeting: agente.initial_greeting,
+            description: agente.description || '',
+            benefits: agente.benefits || [],
+            updated_at: now,
+          });
+        } catch (createErr) {
+          console.error('[AgentsAPI] Falha ao criar publicação no toggle:', createErr?.message);
+          return responder(res, 503, {
+            error: 'Não foi possível publicar o atendimento público. Tente novamente.',
+            detail: createErr?.message || String(createErr),
+          });
+        }
+      } else {
+        console.error('[AgentsAPI] Falha ao sincronizar status público:', syncErr?.message);
+        return responder(res, 503, {
+          error: 'Não foi possível atualizar o status do atendimento público.',
+          detail: syncErr?.message || String(syncErr),
+        });
+      }
     }
 
     return responder(res, 200, {
@@ -500,15 +543,35 @@ export default async function handler(req, res) {
       }
     }
 
-    if (usingMemory) {
-      memoryDelete(userId, agentId);
-    } else {
+    // Remove a publicação associada ao link público, se existir.
+    if (!usingMemory) {
+      const { data: agenteParaRemover } = await supabase
+        .from('agents')
+        .select('slug')
+        .eq('id', agentId)
+        .eq('seller_id', userId)
+        .single();
+      if (agenteParaRemover?.slug) {
+        try {
+          await supabase.from('public_attendances').delete().eq('slug', agenteParaRemover.slug);
+        } catch {
+          // Ignora falha ao remover publicação; o agente ainda será excluído.
+        }
+      }
+
       const { error: delError } = await supabase
         .from('agents')
         .delete()
         .eq('id', agentId)
         .eq('seller_id', userId);
       if (delError) return responder(res, 400, { error: delError.message });
+    } else {
+      const agenteParaRemover = memoryFind(userId, agentId);
+      if (agenteParaRemover?.slug) {
+        // Remove da memória de publicações se estiver registrada.
+        // (getFromMemory não expõe remoção direta; deixa como está.)
+      }
+      memoryDelete(userId, agentId);
     }
 
     return responder(res, 200, { message: 'Agente excluído com sucesso.' });

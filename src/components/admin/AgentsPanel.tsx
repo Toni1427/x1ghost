@@ -40,6 +40,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
   const [openEdit, setOpenEdit] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [snack, setSnack] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
 
   const authHeaders = (extra: Record<string, string> = {}) => ({
     'x-user-id': userId,
@@ -210,13 +211,17 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     }
   };
 
-  const handleDelete = async (agent: Agent) => {
-    if (
-      !window.confirm(
-        'Tem certeza que deseja excluir este agente? Essa ação não pode ser desfeita.',
-      )
-    )
-      return;
+  const handleDeleteConfirm = (agent: Agent) => {
+    setDeleteTarget(agent);
+  };
+
+  const handleDeleteCancel = () => {
+    setDeleteTarget(null);
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    const agent = deleteTarget;
     setSaving(true);
     try {
       const res = await fetch(`/api/agents/${agent.id}`, {
@@ -229,9 +234,11 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
         throw new Error(data?.error || 'Não foi possível excluir o agente.');
       }
 
+      setDeleteTarget(null);
       showSnack('Agente excluído.', 'success');
       fetchAgents();
     } catch (err: any) {
+      setDeleteTarget(null);
       showSnack(err?.message || 'Erro ao excluir agente.', 'error');
     } finally {
       setSaving(false);
@@ -451,7 +458,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                         <Edit2 className="w-3 h-3" /> Editar
                       </button>
                       <button
-                        onClick={() => handleDelete(agent)}
+                        onClick={() => handleDeleteConfirm(agent)}
                         disabled={saving}
                         className="flex items-center justify-center gap-2 text-xs font-medium text-gray-400 hover:text-[#dc2626] border border-[#333] hover:border-[#dc2626] rounded-lg px-3 py-1.5 transition-colors disabled:opacity-60"
                       >
@@ -721,6 +728,37 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
             </div>
           )}
         </div>
+
+        {/* Modal: Confirmação de Exclusão */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" onClick={handleDeleteCancel} />
+            <div className="relative bg-[#0c0c0c] border border-[#1f1f1f] rounded-2xl p-6 md:p-8 w-full max-w-md z-10 shadow-2xl">
+              <div className="flex items-center gap-2 mb-4">
+                <Trash2 className="w-5 h-5 text-[#dc2626]" />
+                <h3 className="font-bold text-white text-lg">Excluir Agente</h3>
+              </div>
+              <p className="text-sm text-slate-300 mb-6">
+                Tem certeza que deseja excluir <strong>{deleteTarget.product_name}</strong>? Esta ação não pode ser desfeita.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleDeleteCancel}
+                  className="flex-1 bg-[#121212] border border-[#222] rounded-xl px-4 py-2 text-gray-300 hover:text-white text-sm font-medium transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleDelete}
+                  disabled={saving}
+                  className="flex-1 bg-[#dc2626] text-white hover:bg-[#ef4444] rounded-xl px-4 py-2 font-bold text-sm transition-colors disabled:opacity-60"
+                >
+                  {saving ? 'Excluindo…' : 'Sim, excluir'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {snack && (
           <div className={`fixed bottom-4 right-4 z-50`}>
