@@ -15,7 +15,7 @@ import { isTestRun, allowedDurableBackends } from './testIsolation.js';
  * RLS está ligado na tabela; não há políticas para anon/authenticated.
  */
 
-const TABLE = 'public.subscriptions';
+const TABLE = 'subscriptions';
 const MEMORY = new Map();
 
 const PLAN_LIMITS = {
@@ -123,13 +123,14 @@ export async function getSubscription(sellerId) {
     if (!error && data) {
       return { subscription: data, backend: 'supabase' };
     }
-    if (error) console.warn(`[SubscriptionStore] Supabase getSubscription falhou: ${error.message}`);
+    if (error) {
+      // Nunca mascara falha de banco como "sem plano". Registra o erro e
+      // propaga para que a API retorne 500 em vez de bloquear silenciosamente.
+      console.error(`[SubscriptionStore] Supabase getSubscription falhou: ${error.message}`);
+      throw error;
+    }
   }
 
-  if (isProduction()) {
-    // Em produção sem backend durável não inventamos: não há assinatura.
-    return { subscription: null, backend: null };
-  }
   return { subscription: null, backend: null };
 }
 
@@ -193,7 +194,8 @@ export async function saveSubscription(snapshot) {
       MEMORY.set(sellerId, normalized);
       return { ok: true, backend: 'supabase' };
     }
-    console.warn(`[SubscriptionStore] Supabase saveSubscription falhou: ${error.message}`);
+    console.error(`[SubscriptionStore] Supabase saveSubscription falhou: ${error.message}`);
+    throw error;
   }
 
   if (isProduction()) {
@@ -220,7 +222,7 @@ export async function saveSubscription(snapshot) {
  * @param {string|null} params.sellerId - preenchido quando o vínculo é descoberto
  */
 export async function savePendingLink({ email, productId, plan, eventType, sellerId = null }) {
-  const TABLE = 'public.subscription_pending_links';
+  const TABLE = 'subscription_pending_links';
   const now = new Date().toISOString();
 
   const supabase = getSupabase(); // prioriza cliente injetado (testes) ou inicializa real
@@ -238,7 +240,8 @@ export async function savePendingLink({ email, productId, plan, eventType, selle
         updated_at: now,
       });
     if (!error) return { ok: true, backend: 'supabase' };
-    console.warn(`[SubscriptionStore] savePendingLink falhou: ${error.message}`);
+    console.error(`[SubscriptionStore] savePendingLink falhou: ${error.message}`);
+    throw error;
   }
 
   if (isProduction()) {

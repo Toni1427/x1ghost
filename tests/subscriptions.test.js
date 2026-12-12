@@ -83,7 +83,7 @@ function installSupabaseMock(subscriptionRow) {
 
   const mock = {
     from: (table) => {
-      if (table === 'subscriptions' || table === 'public.subscriptions') {
+      if (table === 'subscriptions') {
         return {
           select: (...args) => {
             assert.ok(args.length > 0);
