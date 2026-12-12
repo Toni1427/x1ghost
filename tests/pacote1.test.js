@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildSnapshot } from '../api/funnel/publish.js';
+import { buildSnapshot } from '../api/funnel/index.js';
 import agentConfigHandler from '../api/agent/config.js';
 import publicChatHandler from '../api/public/chat.js';
 import paymentHandler from '../api/payment.js';
