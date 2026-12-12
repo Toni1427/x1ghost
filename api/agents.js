@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 import { isTestRun } from '../server/src/testIsolation.js';
 import {
   loadPublication,
@@ -257,7 +258,7 @@ export default async function handler(req, res) {
 
     const now = new Date().toISOString();
     const novoAgente = {
-      id: `agent_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id: randomUUID(),
       seller_id: userId,
       slug,
       product_name,
