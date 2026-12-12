@@ -422,7 +422,6 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
               </div>
               <p className="text-[11px] text-gray-500">
                 Após o pagamento aprovado via Kiwify, a assinatura é ativada automaticamente.
-                Você também pode ativar manualmente no SQL Editor do Supabase (veja docs/sql/subscriptions.sql).
               </p>
             </div>
           </div>
