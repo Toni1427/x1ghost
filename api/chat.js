@@ -3,6 +3,7 @@ import { checkRateLimit } from '../server/src/rateLimiter.js';
 import { verifyUserSubscription } from '../server/src/clerkService.js';
 import { validateBackendPaymentUrl } from '../server/src/extractorService.js';
 import { loadPublication } from '../server/src/publicationStore.js';
+import { randomUUID } from 'node:crypto';
 
 function isRenderableMediaUrl(value) {
   if (typeof value !== 'string') return false;
@@ -112,6 +113,59 @@ export default async function handler(req, res) {
         published = loaded.publication || null;
       } catch (err) {
         console.warn('[API /api/chat] Failed to load published attendance:', err?.message);
+      }
+    }
+
+    // Desligar o agente (ou assinatura inativa) interrompe a conversa aberta:
+    // o servidor confere o status do agente no banco a cada mensagem, sem cache.
+    if (published?.seller_id && published?.slug) {
+      const supabase = getSupabase();
+      if (supabase) {
+        const { data: agentesRows = [], error: agenteError } = await supabase
+          .from('agents')
+          .select('status')
+          .eq('slug', published.slug)
+          .eq('seller_id', published.seller_id);
+
+        let agenteAtivo = agentesRows.some((a) => a.status === 'active');
+
+        if (!agentesRows.length && !agenteError) {
+          // Migração segura de leitura: publicação ativa sem registro em agents
+          // continua ativa e ganha o registro; nunca é pausada por esta correção.
+          const { data: publicacoes = [], error: pubError } = await supabase
+            .from('public_attendances')
+            .select('status')
+            .eq('slug', published.slug)
+            .eq('seller_id', published.seller_id);
+
+          if (!pubError && publicacoes.some((p) => p.status === 'active')) {
+            await supabase.from('agents').insert({
+              id: randomUUID(),
+              seller_id: published.seller_id,
+              slug: published.slug,
+              product_name: published.product_name || 'Meu Produto',
+              status: 'active',
+              created_at: published.updated_at || new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+            agenteAtivo = true;
+          }
+        }
+
+        if (!agenteAtivo) {
+          return res.status(200).json({
+            status: 'deactivated',
+            error: 'Este atendimento está temporariamente desativado pelo responsável.',
+          });
+        }
+
+        const { active: planoAtivo } = await hasActiveSubscription(published.seller_id);
+        if (!planoAtivo) {
+          return res.status(200).json({
+            status: 'deactivated',
+            error: 'Este atendimento está temporariamente desativado pelo responsável.',
+          });
+        }
       }
     }
 

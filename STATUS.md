@@ -1,6 +1,6 @@
 # 📌 STATUS DO PROJETO — X1 GHOST (E:\kraque)
 
-> **Última atualização:** 08/12/2026 — BUG DE RELOAD **CORRIGIDO E PUBLICADO** em produção.
+> **Última atualização:** 12/12/2026 — `npm run verify` 100% verde (typecheck + 138 testes + build).
 > **Propósito deste arquivo:** memória permanente. Ao retomar os trabalhos, LER ISTO PRIMEIRO.
 >
 > ⚠️ O caminho mudou: o projeto está em **`E:\kraque`** (o `D:\kraque` não existe mais — disco substituído).
@@ -53,9 +53,18 @@ Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Verce
 - **Fix:** declaração do `useState` movida para antes do efeito; verificado no bundle de produção (declaração agora ANTES do efeito).
 - **Prevenção:** novo script `npm run verify` (typecheck + testes + build). Rodar sempre antes de publicar.
 
-## 🧪 Estado verificado (08/12/2026, após o deploy)
-- `npm run verify` → **typecheck ✅ · 119 testes / 0 falhas ✅ · build ✅**.
-- **Produção (https://x1ghost.com) verificada:**
+## 🆕 NOVIDADES DESDE O ÚLTIMO STATUS (08/12 → 12/12/2026)
+
+Commits `1ac7dce` → `f1830b1` (branch `main`, sem remote, release local):
+
+- **Meus Agentes** (até 3 por vendedor): tela AgentsPanel, criação/listagem/exclusão/toggle de agentes, slug duplicado → 409, isolamento multi-tenant (não vaza agentes de outro vendedor), migração segura de publicações legacy para a tabela `agents` na primeira leitura de GET /api/agents.
+- **Controle de planos (Kiwify):** essencial = 1 agente ativo, profissional = 3, sem plano / vencido / cancelado = bloqueia criação e toggle; webhook Kiwify consolidado (`GET /api/agents/subscription`).
+- **Chat público respeita desligamento:** agente inativo ou assinatura inativa → responde `deactivated` e não continua a venda, mesmo em conversa já aberta (`api/public/chat.js`).
+- **Correções:** tela preta ao abrir Meus Agentes + ErrorBoundary + TypeScript; tela preta na raiz; header `x-user-id` no AgentsPanel; campo de bônus na ficha/link público; prefixo `public.` removido de nomes de tabela no `subscriptionStore` (estava tratando vendedor com plano ativo como "sem plano"); texto de instrução interna de SQL removido da tela de planos.
+
+## 🧪 Estado verificado (12/12/2026)
+- `npm run verify` → **typecheck ✅ · 138 testes / 0 falhas ✅ · build ✅** (apenas warning de chunk > 500 kB).
+- **Produção (https://x1ghost.com) verificada em 08/12** continua válida: config do dono no store durável, `/api/agent/config`, `/api/funnel/publish`, `/api/public/chat`, slug reservado → 404, TDZ do FlowBuilder resolvido no bundle.
   - `GET /api/agent/config` → `hasFlow=True`, `paymentConfig=True`, `defaultMethod=external_link`, `externalLink=https://pay.kiwify.com.br/PEkfmo3`, `public_slug=legado-do-natal`, preço 27,00. ✅
   - `POST /api/agent/config` (salvar) → 200 e o GET seguinte devolve **tudo** (pix/entrega/provider intactos). ✅
   - `GET /api/funnel/publish?slug=legado-do-natal` → `backend: "supabase"`, sem warnings. ✅
@@ -64,9 +73,10 @@ Logs da Vercel (08/12 00:49–01:02): `Supabase: TypeError: fetch failed | Verce
   - Bundle publicado:TDZ do FlowBuilder **resolvido** (checado no JS servido). ✅
 - **Supabase:** `public_attendances` com 2 linhas — `legado-do-natal` (publicação real) e `seller-config-user_3lni8ueccfgzfqjtoipjm9a6jzc` (config do vendedor). O lixo `meu-atendimento` foi apagado.
 
-## ⏳ Pendências (ordem)
-1. **Rodar `docs/sql/seller_configs.sql` no Supabase** (SQL Editor → Run) — hoje a config usa o fallback em `public_attendances` (funciona, mas a tabela própria é o caminho definitivo). A API avisa isso em cada save.
-2. **Rodar `docs/sql/settings.sql` no Supabase** — a tabela `settings` **NÃO existe** (404 PGRST205) → a aba "Pixels e Rastreamento" não carrega.
+## ⏳ Pendências (ordem) — PRÓXIMA AÇÃO
+
+1. **Rodar `docs/sql/seller_configs.sql` no Supabase** (Dashboard → SQL Editor → Run) — cria `public.seller_configs` (`create table if not exists`, idempotente, sem risco de perda de dados). Hoje a config usa fallback em `public_attendances`; a tabela própria é o caminho definitivo. **Não consigo rodar SQL direto aqui (sem `psql`/`DATABASE_URL`; só chaves REST) — executar no dashboard do Supabase.**
+2. **Rodar `docs/sql/settings.sql` no Supabase** (Dashboard → SQL Editor → Run) — cria `public.settings` com policy permissiva para a chave `anon`; sem ela a aba "Pixels e Rastreamento" não carrega. Mesmo ponto acima: executar no dashboard.
 3. **Validar com o dono, no navegador:** salvar a aba Checkout → **recarregar a página** → os campos precisam continuar preenchidos; e abrir `/c/legado-do-natal` → conversa não pode voltar ao início.
 4. **Blob suspenso**: dashboard Vercel → Storage → store `store_9mWglPqGSAq2rx1l` → descobrir o motivo (limite do Hobby). Uploads de PDF/avatar dependem dele; Supabase Storage já é o caminho principal.
 5. **Gap MP**: gerar preferência `checkout/preferences` com `external_reference` no backend (venda via chat sem link manual).

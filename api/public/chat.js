@@ -1,5 +1,6 @@
 import { validateBackendPaymentUrl } from '../../server/src/extractorService.js';
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 import {
   loadPublication,
   registerInMemory,
@@ -179,27 +180,64 @@ export default async function handler(req, res) {
     // status do agente na tabela agents a cada carregamento do link público,
     // sem cache de conversa. Também confere se o vendedor tem assinatura ativa.
     // Em ambiente de desenvolvimento/teste sem backend durável, segue permissivo.
+    //
+    // Publicações LEGACY (criadas antes da tabela agents) que estão ativas
+    // NUNCA são pausadas por esta correção: continuam ativas e ganham o
+    // registro em agents na primeira leitura, contando no limite do plano.
     if (attendance.seller_id && attendance.slug) {
       const supabase = getSupabase();
       if (supabase) {
-        const { data: agente, error: agenteError } = await supabase
+        const { data: agentesRows = [], error: agenteError } = await supabase
           .from('agents')
           .select('id, status')
           .eq('slug', attendance.slug)
-          .eq('seller_id', attendance.seller_id)
-          .maybeSingle();
+          .eq('seller_id', attendance.seller_id);
 
-        // Se não há registro do agente em agents, o link não tem agente ativo.
-        if (agenteError || !agente) {
-          return res.status(200).json({
-            success: false,
-            status: 'deactivated',
-            error: 'Este atendimento está temporariamente desativado pelo responsável.',
-          });
+        const agente = agentesRows[0];
+        let agenteAtivo = Boolean(agente && agente.status === 'active');
+
+        if (!agente && !agenteError) {
+          // Nenhum registro em agents: recupera o status direto da publicação.
+          // Publicação ativa continua ativa e vira registro em agents agora.
+          const { data: publicacoes = [], error: pubError } = await supabase
+            .from('public_attendances')
+            .select('status')
+            .eq('slug', attendance.slug)
+            .eq('seller_id', attendance.seller_id);
+
+          if (!pubError && publicacoes.some((p) => p.status === 'active')) {
+            const now = new Date().toISOString();
+            const { error: insertError } = await supabase.from('agents').insert({
+              id: randomUUID(),
+              seller_id: attendance.seller_id,
+              slug: attendance.slug,
+              product_name: attendance.product_name || 'Meu Produto',
+              description: attendance.description || '',
+              benefits: Array.isArray(attendance.benefits) ? attendance.benefits : [],
+              initial_greeting: attendance.initial_greeting || 'Olá! Como posso te ajudar?',
+              price_cents: Number(attendance.price_cents) || 0,
+              checkout_link: attendance.checkout_link || '',
+              sale_mode: attendance.mode || 'autonomous',
+              status: 'active',
+              created_at: attendance.updated_at || now,
+              updated_at: now,
+            });
+            if (insertError) {
+              console.error(
+                '[PublicChat] Falha ao migrar publicação para agents:',
+                insertError?.message,
+              );
+              return res.status(200).json({
+                success: false,
+                status: 'deactivated',
+                error: 'Este atendimento está temporariamente desativado pelo responsável.',
+              });
+            }
+            agenteAtivo = true;
+          }
         }
 
-        // Agente desligado: interrompe a conversa aberta imediatamente.
-        if (agente.status !== 'active') {
+        if (agenteError || !agenteAtivo) {
           return res.status(200).json({
             success: false,
             status: 'deactivated',

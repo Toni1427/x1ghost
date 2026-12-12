@@ -764,6 +764,28 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         responseBody = null;
       }
 
+      // 1b. Agente desligado ou atendimento pausado: aviso ao comprador,
+      // sem nenhuma resposta de venda da IA.
+      if (responseBody?.status === 'deactivated') {
+        setHeaderStatus('online');
+        const alertMsg: ChatMessageItem = {
+          id: `deactivated_${Date.now()}`,
+          node: {
+            id: `deactivated_node_${Date.now()}`,
+            type: 'text',
+            content: {
+              pt: responseBody.error || 'Atendimento temporariamente desativado.',
+              en: responseBody.error || 'Attendance temporarily deactivated.',
+              es: responseBody.error || 'Atención temporal desactivada.',
+            },
+          },
+          sender: 'bot',
+          timestamp: getCurrentTimeString(),
+        };
+        setMessages((prev) => [...prev, alertMsg]);
+        return;
+      }
+
       // 2. Rate Limit Exceeded (Server-side 429)
       if (response.status === 429) {
         const errorData = responseBody || {};
