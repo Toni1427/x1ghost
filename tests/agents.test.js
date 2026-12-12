@@ -215,6 +215,14 @@ test('usa cliente Supabase injetado quando disponível', async () => {
 
   const mock = {
     from: (table) => {
+      if (table === 'public_attendances') {
+        // Migração segura: não há publicações para migrar neste teste.
+        return {
+          select: () => ({
+            eq: () => ({ data: [], error: null }),
+          }),
+        };
+      }
       assert.equal(table, 'agents');
       return {
         select: (...args) => {

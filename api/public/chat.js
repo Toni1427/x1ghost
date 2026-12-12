@@ -7,6 +7,7 @@ import {
   normalizeSlug,
 } from '../../server/src/publicationStore.js';
 import { isSellerConfigReservedSlug } from '../../server/src/sellerConfigStore.js';
+import { hasActiveSubscription } from '../../server/src/subscriptionStore.js';
 
 /**
  * Registro em memória do atendimento publicado.
@@ -175,9 +176,9 @@ export default async function handler(req, res) {
     }
 
     // Desligar o agente interrompe a conversa aberta: o servidor confere o
-    // status do agente na tabela agents a cada carregamento do link público.
-    // Mesmo que a publicação ainda reflita 'active', um agente desligado
-    // bloqueia o acesso do comprador.
+    // status do agente na tabela agents a cada carregamento do link público,
+    // sem cache de conversa. Também confere se o vendedor tem assinatura ativa.
+    // Em ambiente de desenvolvimento/teste sem backend durável, segue permissivo.
     if (attendance.seller_id && attendance.slug) {
       const supabase = getSupabase();
       if (supabase) {
@@ -187,7 +188,28 @@ export default async function handler(req, res) {
           .eq('slug', attendance.slug)
           .eq('seller_id', attendance.seller_id)
           .maybeSingle();
-        if (!agenteError && agente && agente.status !== 'active') {
+
+        // Se não há registro do agente em agents, o link não tem agente ativo.
+        if (agenteError || !agente) {
+          return res.status(200).json({
+            success: false,
+            status: 'deactivated',
+            error: 'Este atendimento está temporariamente desativado pelo responsável.',
+          });
+        }
+
+        // Agente desligado: interrompe a conversa aberta imediatamente.
+        if (agente.status !== 'active') {
+          return res.status(200).json({
+            success: false,
+            status: 'deactivated',
+            error: 'Este atendimento está temporariamente desativado pelo responsável.',
+          });
+        }
+
+        // Assinatura inativa: também interrompe a conversa aberta.
+        const { active: planoAtivo } = await hasActiveSubscription(attendance.seller_id);
+        if (!planoAtivo) {
           return res.status(200).json({
             success: false,
             status: 'deactivated',

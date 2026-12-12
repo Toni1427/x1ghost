@@ -227,6 +227,47 @@ export default async function handler(req, res) {
     if (usingMemory) {
       return responder(res, 200, memoryList(userId));
     }
+
+    // Migração segura: todo agente publicado (public_attendances) deve existir
+    // como registro em agents para aparecer na lista e contar no limite do plano.
+    // Criamos o registro a partir da publicação na primeira leitura, sem duplicar.
+    if (supabase) {
+      const { data: publicacoes, error: pubError } = await supabase
+        .from('public_attendances')
+        .select('*')
+        .eq('seller_id', userId);
+
+      if (!pubError && publicacoes) {
+        const { data: agentesExistentes } = await supabase
+          .from('agents')
+          .select('slug')
+          .eq('seller_id', userId);
+        const slugsExistentes = new Set((agentesExistentes || []).map((a) => a.slug));
+
+        for (const pub of publicacoes) {
+          if (slugsExistentes.has(pub.slug)) continue;
+
+          const payload = pub.payload || {};
+          await supabase.from('agents').insert({
+            id: randomUUID(),
+            seller_id: userId,
+            slug: pub.slug,
+            product_name: pub.product_name || payload.product_name || 'Meu Produto',
+            description: payload.description || '',
+            benefits: Array.isArray(payload.benefits) ? payload.benefits : [],
+            initial_greeting: payload.initial_greeting || 'Olá! Como posso te ajudar?',
+            price_cents: Number(payload.price_cents) || 0,
+            checkout_link: pub.checkout_link || payload.checkout_link || '',
+            sale_mode: pub.mode || 'external',
+            status: pub.status === 'active' ? 'active' : 'inactive',
+            created_at: pub.created_at,
+            updated_at: pub.updated_at,
+          });
+          slugsExistentes.add(pub.slug);
+        }
+      }
+    }
+
     const { data, error } = await supabase
       .from('agents')
       .select('*')
