@@ -1,6 +1,7 @@
 import { validateBackendPaymentUrl } from '../../server/src/extractorService.js';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
+import { allowedDurableBackends } from '../../server/src/testIsolation.js';
 import {
   loadPublication,
   registerInMemory,
@@ -41,6 +42,10 @@ function envSupabase(...names) {
 }
 
 function getSupabase() {
+  // Em ambiente de teste nunca usa Supabase durÃ¡vel (impedi acessar o banco
+  // de produÃ§Ã£o durante a suÃ­te de testes).
+  if (!allowedDurableBackends().supabase) return null;
+
   const url = envSupabase('SUPABASE_URL', 'VITE_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
   const key = envSupabase('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
   if (!url || !key) return null;
