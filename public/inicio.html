@@ -170,6 +170,17 @@ h2 .green{color:var(--green)}
 .stat p{color:var(--muted);font-size:1.02rem;margin-top:10px}
 .stats{margin-top:64px}
 
+/* ---------- por dentro do painel ---------- */
+.panel-intro{text-align:center;color:var(--muted);max-width:68ch;margin:-22px auto 40px;font-size:1.02rem}
+.panel-intro strong{color:var(--green)}
+.features{display:grid;gap:18px}
+.feature{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:28px 26px}
+.feature .icon{width:56px;height:56px;margin-bottom:16px;border:1.5px solid var(--green);border-radius:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 20px rgba(34,255,102,.25),inset 0 0 16px rgba(34,255,102,.10)}
+.feature .icon svg{width:27px;height:27px;stroke:var(--green);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.feature h3{font-size:1.12rem;margin-bottom:8px}
+.feature p{color:var(--muted);font-size:.96rem}
+.feature.wide{border-color:rgba(34,255,102,.45);background:linear-gradient(180deg,rgba(34,255,102,.08),var(--card) 60%)}
+
 /* ---------- plans ---------- */
 .plans{display:grid;gap:22px;align-items:stretch}
 .plan{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:34px 30px;display:flex;flex-direction:column;position:relative}
@@ -213,6 +224,8 @@ footer{border-top:1px solid rgba(34,255,102,.14);padding:30px 0 40px}
   .step{flex-direction:column}
   .stats{grid-template-columns:repeat(3,1fr)}
   .plans{grid-template-columns:1fr 1fr;max-width:880px;margin:0 auto}
+  .features{grid-template-columns:repeat(3,1fr)}
+  .feature.wide{grid-column:span 3}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
@@ -346,6 +359,62 @@ footer{border-top:1px solid rgba(34,255,102,.14);padding:30px 0 40px}
           <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></div>
           <div class="big">100%</div>
           <p>Automático, a IA fecha sozinha</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- POR DENTRO DO PAINEL -->
+  <section aria-labelledby="painel-titulo">
+    <div class="wrap">
+      <p class="eyebrow">POR DENTRO DO PAINEL</p>
+      <h2 id="painel-titulo">Você não monta blocos. <span class="green">Você ensina a IA.</span></h2>
+      <p class="panel-intro">Nada de arrastar bloquinhos e montar fluxo. No painel do X1 Ghost você preenche a <strong>ficha do seu produto</strong> e a IA passa a atender cada cliente conforme o que você vende: conversa, tira dúvidas, quebra objeções e fecha a venda sozinha.</p>
+      <div class="features">
+        <article class="feature wide">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg></div>
+          <h3>Ficha do produto que ensina a IA</h3>
+          <p>Nome, preço, benefícios, bônus e suas instruções de venda. Cada vendedor tem o seu produto: você preenche uma vez e a IA usa essas informações para atender do seu jeito, sem inventar o que não está na ficha.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></div>
+          <h3>Atendente com a cara da sua loja</h3>
+          <p>Nome e foto da atendente que você escolher, com selo de verificado na tela inicial. O cliente sente que está falando com a sua loja, não com um robô genérico.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+          <h3>Link próprio para o anúncio</h3>
+          <p>Cada agente tem o seu link público. Você cola no anúncio, na bio ou no botão do site e o cliente cai direto na conversa, sem número de telefone envolvido.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg></div>
+          <h3>Foto e arquivo dentro da conversa</h3>
+          <p>Envie imagens e arquivos no painel, como a foto do produto ou um PDF, e a IA manda para o cliente na hora certa da conversa, igual a um vendedor de verdade.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg></div>
+          <h3>Seu pagamento, do seu jeito</h3>
+          <p>Use o checkout que você já tem, Kiwify, Hotmart, Cakto e outros, com botão de pagamento dentro da conversa. Também dá para receber por Pix manual.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></div>
+          <h3>Pixel para medir suas campanhas</h3>
+          <p>Configure seu pixel de rastreamento no painel e acompanhe o resultado dos anúncios que levam para o agente.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2L5 8z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/></svg></div>
+          <h3>Pedidos registrados no painel</h3>
+          <p>Cada venda gerada na conversa fica registrada para você acompanhar, sem depender de print de cliente.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/><path d="M21 3l-9 9"/><path d="M15 3h6v6"/></svg></div>
+          <h3>Simulador antes de anunciar</h3>
+          <p>Teste a IA conversando com ela no próprio painel, ajuste a ficha e só coloque o anúncio para rodar quando o atendimento estiver do seu gosto.</p>
+        </article>
+        <article class="feature">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5"/></svg></div>
+          <h3>Até 3 agentes, você no controle</h3>
+          <p>1 agente no Essencial e até 3 no Profissional, um para cada produto. Ligue e desligue cada agente quando quiser, direto no painel.</p>
         </article>
       </div>
     </div>
