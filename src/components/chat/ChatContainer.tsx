@@ -22,7 +22,7 @@ import {
   appendBuyerMessage,
   isMessageProcessed,
 } from '../../lib/buyerSession';
-import { Lock, Send, Sliders, ArrowDown, Smile, Mic, Paperclip } from 'lucide-react';
+import { Lock, Send, Sliders, ArrowDown, Smile, Mic, Paperclip, ShieldCheck, Clock, ArrowRight, BadgeCheck } from 'lucide-react';
 import type { Order } from '../../types';
 
 interface ChatMessageItem {
@@ -980,6 +980,82 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     }
   };
 
+
+  // Tela inicial premium (antes de iniciar): foto/nome configurados pelo
+  // vendedor no painel, selo azul de verificado. Ao clicar, entra na
+  // conversa que simula o WhatsApp, sem nenhuma mudança nela.
+  if (!hasStarted) {
+    const attendantName = flow.attendant.name || 'Atendimento';
+    const initials = attendantName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join('');
+    return (
+      <div className="whatsapp-container flex flex-col w-full max-w-md mx-auto shadow-2xl overflow-hidden relative bg-black text-white">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(0,230,118,0.22), transparent 65%), radial-gradient(ellipse 80% 45% at 50% 108%, rgba(0,230,118,0.16), transparent 65%)',
+          }}
+        />
+        <div className="relative flex-1 flex flex-col items-center justify-center px-8 py-10 text-center">
+          {flow.attendant.avatarUrl ? (
+            <img
+              src={flow.attendant.avatarUrl}
+              alt={attendantName}
+              className="w-32 h-32 rounded-full aspect-square object-cover border-4 border-[#00e676] shadow-[0_0_45px_rgba(0,230,118,0.45)] bg-[#111]"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : (
+            <div className="w-32 h-32 rounded-full aspect-square flex items-center justify-center border-4 border-[#00e676] shadow-[0_0_45px_rgba(0,230,118,0.45)] bg-[#0b2e1f] text-4xl font-bold text-[#00e676]">
+              {initials}
+            </div>
+          )}
+
+          <div className="mt-6 flex items-center justify-center gap-2 max-w-full">
+            <h1 className="text-2xl font-bold tracking-tight truncate">{attendantName}</h1>
+            {flow.attendant.verifiedBadge !== false && (
+              <BadgeCheck className="w-6 h-6 shrink-0 text-white fill-[#0095f6]" aria-label="Conta verificada" />
+            )}
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 text-sm text-white/70">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#00e676] shadow-[0_0_8px_rgba(0,230,118,0.9)]" />
+            online agora
+          </p>
+
+          <p className="mt-10 text-xl font-semibold">Olá! Seja bem-vindo.</p>
+          <p className="mt-1.5 text-sm text-white/60">Toque para começar o atendimento</p>
+
+          <button
+            type="button"
+            onClick={() => setHasStarted(true)}
+            className="mt-8 w-full max-w-[22rem] min-h-14 rounded-full bg-[#00e676] px-6 py-4 text-base font-extrabold tracking-wide text-black shadow-[0_0_35px_rgba(0,230,118,0.45)] transition-all hover:bg-[#00f07d] active:scale-[0.98] flex items-center justify-center gap-2"
+          >
+            INICIAR ATENDIMENTO
+            <ArrowRight className="w-5 h-5" />
+          </button>
+
+          <div className="mt-10 w-full max-w-[22rem] text-left text-sm text-white/80">
+            <p className="flex items-center gap-2.5 py-2.5 border-b border-white/10">
+              <ShieldCheck className="w-5 h-5 text-[#00e676] shrink-0" />
+              Atendimento automático
+            </p>
+            <p className="flex items-center gap-2.5 py-2.5">
+              <Clock className="w-5 h-5 text-[#00e676] shrink-0" />
+              Resposta imediata
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="whatsapp-container flex flex-col w-full max-w-md mx-auto shadow-2xl bg-[#efeae2] whatsapp-bg overflow-hidden relative border-x border-gray-300">
       {/* WhatsApp Header */}
@@ -1001,22 +1077,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className={`flex-1 overflow-y-auto custom-scrollbar relative ${
-          hasStarted
-            ? 'pb-24 p-3 flex flex-col justify-start'
-            : 'flex items-center justify-center px-6 py-8'
-        }`}
+        className="flex-1 overflow-y-auto custom-scrollbar relative pb-24 p-3 flex flex-col justify-start"
       >
-        {!hasStarted ? (
-          <button
-            type="button"
-            onClick={() => setHasStarted(true)}
-            className="w-[68%] max-w-[20rem] min-h-12 translate-y-10 rounded-full bg-[#087e72] px-4 py-2.5 text-sm sm:text-base font-bold tracking-wide text-white shadow-lg transition-all hover:bg-[#076b62] active:scale-[0.98]"
-          >
-            INICIAR ATENDIMENTO
-          </button>
-        ) : (
-          <>
+        <>
         {/* End-to-end Encryption Notice matching WhatsApp */}
         <div className="bg-[#ffeecd] text-[#54656f] text-[11px] rounded-lg p-2.5 mx-3 my-2 text-center shadow-xs flex items-center justify-center gap-1.5 select-none border border-[#fae2a6]">
           <Lock className="w-3.5 h-3.5 flex-shrink-0 text-[#8696a0]" />
@@ -1129,12 +1192,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             </button>
           </div>
         )}
-          </>
-        )}
+        </>
       </div>
 
       {/* Caixa de digitação - igual referência 02.00.36: pill branca "Digite aqui..." + bolão verde enviar (IA autônoma) */}
-      {hasStarted && (
       <footer className="w-full px-2 py-2 pb-safe z-50 flex items-end gap-2 flex-shrink-0" style={{ flexShrink: 0 }}>
         <form
           onSubmit={(e) => {
@@ -1175,7 +1236,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           </button>
         </form>
       </footer>
-      )}
 
       {/* Checkout Modal */}
       {checkoutOfferData && (

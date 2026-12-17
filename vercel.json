@@ -32,6 +32,10 @@
       "dest": "/api/$1"
     },
     {
+      "src": "/inicio",
+      "dest": "/inicio.html"
+    },
+    {
       "handle": "filesystem"
     },
     {
