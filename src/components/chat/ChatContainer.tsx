@@ -1044,7 +1044,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           <div className="mt-10 w-full max-w-[22rem] flex flex-col items-center text-center text-sm text-white/80">
             <p className="flex w-full items-center justify-center gap-2.5 py-2.5 border-b border-white/10">
               <ShieldCheck className="w-5 h-5 text-[#00e676] shrink-0" />
-              Atendimento automático
+              Atendimento humanizado
             </p>
             <p className="flex w-full items-center justify-center gap-2.5 py-2.5">
               <Clock className="w-5 h-5 text-[#00e676] shrink-0" />
