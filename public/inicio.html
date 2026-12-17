@@ -302,6 +302,20 @@ h1 .green,h2 .green{background:none!important;-webkit-background-clip:initial!im
 .final{overflow:hidden}
 .final img{background:transparent!important;border:none!important;border-radius:0!important;box-shadow:none!important;mix-blend-mode:normal!important;object-fit:contain!important;filter:drop-shadow(0 0 42px rgba(34,255,102,.65)) drop-shadow(0 0 100px rgba(34,255,102,.30))!important}
 @media(max-width:640px){.topbar{flex-wrap:nowrap}.logo .wordmark-img{width:92px;height:40px}.topbar .btn.small{padding:9px 11px;font-size:.82rem}h1{font-size:clamp(2.15rem,10.5vw,2.6rem)}}
+
+/* correcoes Tony: texto branco + dedinho clicando */
+:root{--text:#fff;--muted:#fff}
+.subtitle,.subtitle strong,.hero-note,.greeting p,.greeting .trust,.chip small,.demo-note,.section-sub,.card p,.step p,.stat p,.panel-top span,.tab,.tab-panel p,.mock .k,.feature p,.plan .pname,.plan .price small,.plan .pdesc,.plans-note,details p,.final p,.foot{color:#fff!important}
+.section-sub strong,.demo-note strong,.mock .v.g,.plan.featured .pname{color:#22ff66!important}
+.chat-input .field{color:#fff!important}
+.msg .time{color:rgba(255,255,255,.92)!important}
+.finger{width:62px;height:76px;border:none!important;background:transparent!important;transform:translate(-50%,-12%);filter:drop-shadow(0 8px 14px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(34,255,102,.45))}
+.finger svg{width:100%;height:100%;display:block;overflow:visible}
+.finger::after{content:"";position:absolute;left:50%;top:8px;width:18px;height:18px;border:3px solid #22ff66;border-radius:50%;transform:translate(-50%,-50%) scale(.4);opacity:0}
+.finger.tap{animation:handTap .5s ease}
+.finger.tap::after{animation:tapRipple .55s ease-out}
+@keyframes handTap{0%{transform:translate(-50%,-12%) scale(1)}40%{transform:translate(-50%,-4%) scale(.9) rotate(-4deg)}100%{transform:translate(-50%,-12%) scale(1)}}
+@keyframes tapRipple{0%{opacity:.95;transform:translate(-50%,-50%) scale(.35)}100%{opacity:0;transform:translate(-50%,-50%) scale(2.6)}}
 </style>
 </head>
 <body>
@@ -358,7 +372,7 @@ h1 .green,h2 .green{background:none!important;-webkit-background-clip:initial!im
               <div class="field">Mensagem</div>
               <div class="send" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20v-6l8-2-8-2V4l19 8z"/></svg></div>
             </div>
-            <div class="finger" id="finger" aria-hidden="true"></div>
+            <div class="finger" id="finger" aria-hidden="true"><svg viewBox="0 0 64 80" role="img" aria-label="Dedo clicando"><path d="M25 6c4 0 7 3 7 8v17c2-3 6-4 9-2 2-2 6-2 8 1 3-1 6 1 6 5v18c0 13-9 22-22 22S14 66 12 54l-3-17c-1-5 5-8 9-5l4 4V14c0-5 1-8 3-8z" fill="#f4c99b" stroke="#7c4a21" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 31v18M41 29v18M50 30v17M18 36l7 9" fill="none" stroke="#b97a45" stroke-width="2" stroke-linecap="round"/><ellipse cx="28.5" cy="12" rx="3.2" ry="4.5" fill="#ffe3c4"/></svg></div>
           </div>
         </div>
       </div>
