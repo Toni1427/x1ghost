@@ -40,8 +40,20 @@
       "dest": "/api/$1"
     },
     {
+      "src": "/",
+      "dest": "/inicio.html"
+    },
+    {
       "src": "/inicio",
       "dest": "/inicio.html"
+    },
+    {
+      "src": "/entrar",
+      "dest": "/index.html"
+    },
+    {
+      "src": "/entrar/(.*)",
+      "dest": "/index.html"
     },
     {
       "handle": "filesystem"
