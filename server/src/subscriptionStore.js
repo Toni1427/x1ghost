@@ -8,8 +8,8 @@ import { isTestRun, allowedDurableBackends } from './testIsolation.js';
  * Regras de negócio do X1 Ghost:
  *   - Sem plano ativo   -> o vendedor não pode criar nem ligar agentes;
  *                          agentes existentes ficam pausados (não atendem).
- *   - Plano Essencial   -> R$ 59,90/mês, no máximo 1 agente ativo.
- *   - Plano Profissional -> R$ 89,90/mês, no máximo 3 agentes ativos.
+ *   - Plano Essencial   -> R$ 69,90/mês, no máximo 1 agente ativo.
+ *   - Plano Profissional -> R$ 99,90/mês, no máximo 3 agentes ativos.
  *
  * Acesso: exclusivamente com SUPABASE_SERVICE_ROLE_KEY no servidor.
  * RLS está ligado na tabela; não há políticas para anon/authenticated.
@@ -84,8 +84,8 @@ export function listPlans() {
     {
       id: 'essencial',
       name: 'Essencial',
-      priceCents: 5990,
-      priceFormatted: 'R$ 59,90',
+      priceCents: 6990,
+      priceFormatted: 'R$ 69,90',
       interval: 'month',
       activeAgentsLimit: 1,
       description: 'Até 1 agente de vendas ativo.',
@@ -93,8 +93,8 @@ export function listPlans() {
     {
       id: 'profissional',
       name: 'Profissional',
-      priceCents: 8990,
-      priceFormatted: 'R$ 89,90',
+      priceCents: 9990,
+      priceFormatted: 'R$ 99,90',
       interval: 'month',
       activeAgentsLimit: 3,
       description: 'Até 3 agentes de vendas ativos.',

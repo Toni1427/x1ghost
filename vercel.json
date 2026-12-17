@@ -28,6 +28,10 @@
       "dest": "/api/webhook.js"
     },
     {
+      "src": "/api/cakto-webhook",
+      "dest": "/api/webhook.js"
+    },
+    {
       "src": "/api/reverse-engineer",
       "dest": "/api/engenharia-reversa.js"
     },
