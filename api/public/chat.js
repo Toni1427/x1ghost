@@ -159,14 +159,11 @@ export default async function handler(req, res) {
   }
 
   try {
-    let attendance = getFromMemory(slug);
-    let backend = attendance ? 'memory' : null;
-
-    if (!attendance) {
-      const loaded = await loadPublication(slug);
-      attendance = loaded.publication;
-      backend = loaded.backend;
-    }
+    // Sempre lê do backend durável: memória de lambda quente pode guardar
+    // snapshot antigo (ex.: nome/foto da atendente antes da republicação).
+    const loaded = await loadPublication(slug);
+    let attendance = loaded.publication;
+    let backend = loaded.backend;
 
     if (!attendance && DEMO_SLUGS.has(slug)) {
       attendance = buildDemoAttendance(slug);

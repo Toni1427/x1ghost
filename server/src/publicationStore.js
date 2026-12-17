@@ -343,18 +343,26 @@ export async function savePublication(snapshot) {
 }
 
 /**
- * Carrega um atendimento publicado. Memória primeiro (warm), depois backends duráveis.
+ * Carrega um atendimento publicado.
+ * Com backend durável configurado, ele é a fonte da verdade e a memória da
+ * lambda é só reserva em caso de falha: republicar em outra lambda não
+ * atualiza a memória desta, e servir o cache mostrava snapshot antigo
+ * (nome/foto da atendente) no link público por tempo indeterminado.
+ * Sem backend durável (dev/testes), a memória é a fonte.
  * @returns {Promise<{ publication: object|null, backend: string|null, warnings: string[] }>}
  */
 export async function loadPublication(rawSlug) {
   const slug = normalizeSlug(rawSlug);
   if (!slug) return { publication: null, backend: null, warnings: [] };
 
-  const cached = MEMORY.get(slug);
-  if (cached) return { publication: cached, backend: 'memory', warnings: [] };
-
   const warnings = [];
   const cfg = getStorageConfig();
+
+  if (!cfg.durable) {
+    const cached = MEMORY.get(slug);
+    if (cached) return { publication: cached, backend: 'memory', warnings };
+    return { publication: null, backend: null, warnings };
+  }
 
   if (cfg.hasSupabase) {
     const result = await loadFromSupabase(slug);
@@ -377,6 +385,12 @@ export async function loadPublication(rawSlug) {
       return { publication: result.publication, backend: result.backend, warnings };
     }
     if (result.reason && !result.notFound) warnings.push(result.reason);
+  }
+
+  // Backend durável falhou (não foi "não encontrado"): reserva é a memória.
+  if (warnings.length > 0) {
+    const cached = MEMORY.get(slug);
+    if (cached) return { publication: cached, backend: 'memory', warnings };
   }
 
   return { publication: null, backend: null, warnings };

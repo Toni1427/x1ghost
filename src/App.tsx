@@ -189,6 +189,64 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
     }
   }, [clerkUserId, isDevBypass]);
 
+  /**
+   * Salvar o perfil da atendente (nome/foto) precisa persistir e republicar:
+   * antes era só setFlow local, então o simulador mostrava o nome novo mas o
+   * link público continuava com o snapshot antigo ("Atendimento Comercial").
+   */
+  const handleProfileUpdate = useCallback(async (updated: FlowConfig) => {
+    handleUpdateFlow(updated);
+    if (!clerkUserId || isDevBypass) return;
+    try {
+      const saveRes = await fetch('/api/agent/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-id': clerkUserId },
+        body: JSON.stringify({
+          userId: clerkUserId,
+          mode: updated.mode || 'autonomous',
+          autonomous_prompt: updated.autonomous_prompt || '',
+          autonomous_product_name: updated.autonomous_product_name || '',
+          autonomous_product_price: updated.autonomous_product_price || '',
+          autonomous_checkout_link: updated.autonomous_checkout_link || '',
+          flow: updated,
+          skip_extraction: true,
+          structured_data: updated.agent_structured_data || undefined,
+        }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok || !saveData.success) {
+        throw new Error(saveData.error || 'Não foi possível salvar o perfil no servidor.');
+      }
+
+      // Se o atendimento já está publicado e ativo, republica o snapshot para
+      // o link público refletir nome/foto novos na hora.
+      const slug = updated.public_slug;
+      if (!slug) return;
+      const statusRes = await fetch(`/api/funnel/publish?slug=${encodeURIComponent(slug)}`, {
+        headers: { Accept: 'application/json' },
+      });
+      const statusData = await statusRes.json().catch(() => ({}));
+      if (!statusRes.ok || statusData.status !== 'active') return;
+
+      const publishRes = await fetch('/api/funnel/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-id': clerkUserId },
+        body: JSON.stringify({ userId: clerkUserId, slug, status: 'active', flow: updated }),
+      });
+      const publishData = await publishRes.json().catch(() => ({}));
+      if (!publishRes.ok || !publishData.success) {
+        throw new Error(publishData.error || 'Perfil salvo, mas não foi possível republicar o atendimento.');
+      }
+    } catch (err) {
+      console.error('[App] Erro ao sincronizar perfil da atendente:', err);
+      window.alert(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível sincronizar o perfil. Salve e publique novamente na aba do agente.'
+      );
+    }
+  }, [clerkUserId, isDevBypass, handleUpdateFlow]);
+
   // Restart chat simulation
   const handleRestartChat = () => {
     clearChatSimulatorSession(
@@ -501,7 +559,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 onLanguageChange={handleLanguageChange}
                 userId={clerkUserId}
                 onSubscriptionBlocked={() => setIsServerBlocked(true)}
-                onUpdateFlow={setFlow}
+                onUpdateFlow={handleProfileUpdate}
                 onOpenProfileSettings={() => setIsProfileModalOpen(true)}
                 remoteConfigLoaded={remoteConfigLoaded}
               />
@@ -548,7 +606,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
         flow={flow}
-        onUpdateFlow={setFlow}
+        onUpdateFlow={handleProfileUpdate}
       />
     </div>
   );
