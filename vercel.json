@@ -48,11 +48,11 @@
       "dest": "/inicio.html"
     },
     {
-      "src": "/entrar",
+      "src": "/login",
       "dest": "/index.html"
     },
     {
-      "src": "/entrar/(.*)",
+      "src": "/login/(.*)",
       "dest": "/index.html"
     },
     {
