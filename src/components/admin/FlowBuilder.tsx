@@ -247,7 +247,9 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   }, [flow.published_status, activationSuccess]);
 
   const handleCopyLink = () => {
-    const fullUrl = `${window.location.origin}/c/${publicSlug}`;
+    // Link público sempre no domínio oficial: o painel pode estar aberto
+    // num preview da Vercel, que é protegido e cai no login da Vercel.
+    const fullUrl = `https://x1ghost.com/c/${publicSlug}`;
     if (navigator.clipboard) {
       navigator.clipboard.writeText(fullUrl);
       setCopiedLink(true);
@@ -343,7 +345,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const currentWebhookUrl =
     isWebhookSetupCurrent && webhookSetup?.webhookUrl
       ? webhookSetup.webhookUrl
-      : `${window.location.origin}/api/payment/webhook?slug=${encodeURIComponent(publicSlug)}&provider=${webhookProvider}`;
+      : `https://x1ghost.com/api/payment/webhook?slug=${encodeURIComponent(publicSlug)}&provider=${webhookProvider}`;
 
   const refreshWebhookSetup = async () => {
     if (!userId || !publicSlug) return;
@@ -2484,7 +2486,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                     <input
                       type="text"
                       readOnly
-                      value={`${window.location.origin}/c/${publicSlug}`}
+                      value={`https://x1ghost.com/c/${publicSlug}`}
                       className="w-full min-w-0 px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-gray-200 font-mono"
                     />
                     <button

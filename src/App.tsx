@@ -93,7 +93,8 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
   const [remoteConfigLoaded, setRemoteConfigLoaded] = useState(false);
 
   const publicSlug = flow.public_slug || 'atendimento-oficial';
-  const publicLink = typeof window !== 'undefined' ? `${window.location.origin}/c/${publicSlug}` : `/c/${publicSlug}`;
+  // Link público sempre no domínio oficial (preview da Vercel é protegido).
+  const publicLink = `https://x1ghost.com/c/${publicSlug}`;
 
   const handleCopyPublicLink = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {

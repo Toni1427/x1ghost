@@ -330,10 +330,8 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     }
   };
 
-  const publicLink = (slug: string) => {
-    if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/c/${slug}`;
-  };
+  // Link público sempre no domínio oficial (preview da Vercel é protegido).
+  const publicLink = (slug: string) => `https://x1ghost.com/c/${slug}`;
 
   const selectedPlan = subscription?.plans?.find((p) => p.id === subscription?.plan);
   const hasActiveSubscription = Boolean(subscription?.hasActiveSubscription);
