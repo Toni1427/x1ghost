@@ -78,7 +78,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <Lock className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h3 className="font-semibold text-sm leading-tight">Checkout Seguro</h3>
+              <h3 className="font-semibold text-sm leading-tight">Pagamento Seguro</h3>
               <p className="text-[11px] text-[#aebac1] flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 text-[#00a884]" /> Criptografia SSL 256-bit
               </p>

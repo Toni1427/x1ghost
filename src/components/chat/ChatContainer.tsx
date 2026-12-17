@@ -925,8 +925,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             id: `checkout_card_${Date.now()}`,
             type: 'checkout',
             content: {
-              pt: `⚡ ACESSO LIBERADO: ${displayProductName}\n\nClique no botão abaixo para concluir sua compra com segurança no checkout oficial:`,
-              en: `⚡ SECURE CHECKOUT: ${displayProductName}\n\nClick the button below to complete your purchase securely:`,
+              pt: `⚡ ACESSO LIBERADO: ${displayProductName}\n\nClique no botão abaixo para concluir sua compra com segurança na página oficial de pagamento:`,
+              en: `⚡ SECURE PAYMENT: ${displayProductName}\n\nClick the button below to complete your purchase securely:`,
               es: `⚡ ACCESO HABILITADO: ${displayProductName}\n\nHaz clic en el botón de abajo para completar tu compra de forma segura:`,
             },
             checkoutOffer: {

@@ -355,7 +355,7 @@ export function validateOfferForPayment(params) {
     if (!extCfg?.url) {
       return {
         isValid: false,
-        error: 'Link de checkout externo não configurado.',
+        error: 'Link de pagamento não configurado.',
       };
     }
   }

@@ -218,7 +218,7 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
 
             {deliveryPayload?.type === 'checkout_handled' && (
               <p className="text-xs text-gray-300 leading-relaxed">
-                As instruções e o acesso ao produto foram encaminhados pelo checkout oficial.
+                As instruções e o acesso ao produto foram encaminhados pela página oficial de pagamento.
               </p>
             )}
           </div>
@@ -380,7 +380,7 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
             {activeTab === 'checkout' && (
               <div className="space-y-3">
                 <p className="text-xs text-[#8696a0] leading-relaxed">
-                  Para pagar com cartão de crédito, parcelamento ou outros métodos, acesse o checkout seguro oficial:
+                  Para pagar com cartão de crédito, parcelamento ou outros métodos, toque no botão abaixo para pagar com segurança:
                 </p>
 
                 {externalCheckoutUrl ? (
@@ -390,7 +390,7 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                       disabled={!checkoutReady}
                       className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
                     >
-                      <span>{checkoutReady ? 'Ir para Checkout Seguro' : 'Preparando pedido...'}</span>
+                      <span>{checkoutReady ? 'Ir para Pagamento Seguro' : 'Preparando pedido...'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   ) : (
@@ -400,13 +400,13 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
                       rel="noopener noreferrer"
                       className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 transition-all shadow-md"
                     >
-                      <span>Ir para Checkout Seguro</span>
+                      <span>Ir para Pagamento Seguro</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )
                 ) : (
                   <div className="p-3 bg-[#111b21] border border-red-500/30 rounded-lg text-xs text-red-400">
-                    Link de checkout externo não configurado pelo vendedor.
+                    Link de pagamento não configurado pelo vendedor.
                   </div>
                 )}
                 {!checkoutReady && checkoutError && (

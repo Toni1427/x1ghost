@@ -375,7 +375,7 @@ function buildDeliveryPayload(order) {
         deliveryStatus: 'delivered',
         deliveryPayload: {
           type: 'checkout_handled',
-          instructions: 'Acesso e entrega enviados diretamente pelo checkout oficial.',
+          instructions: 'Acesso e entrega enviados diretamente pela página oficial de pagamento.',
           unlockedAt: new Date().toISOString(),
         },
       };

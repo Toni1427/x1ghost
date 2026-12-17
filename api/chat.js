@@ -340,7 +340,7 @@ ${availableImages.length
 2. Ao apresentar a oferta, cite os bÃ´nus inclusos listados em "BÃ´nus inclusos na oferta" (se houver algum cadastrado). Nunca cite bÃ´nus que nÃ£o estejam nessa lista.
 3. FaÃ§a perguntas relevantes, preferencialmente uma de cada vez, para entender a real necessidade do comprador.
 4. Trate objeÃ§Ãµes com argumentos persuasivos e acolhedores, baseando-se estritamente nos benefÃ­cios aprovados do produto.
-5. NUNCA envie o link de checkout em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenÃ§Ã£o clara de compra ou solicitaÃ§Ã£o direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
+5. NUNCA envie o link de pagamento em todas as mensagens. Apresente o link de pagamento APENAS quando houver intenÃ§Ã£o clara de compra ou solicitaÃ§Ã£o direta do comprador (ex: "como compro?", "qual o link?", "quero fechar", "como pago?").
 6. Quando houver intenÃ§Ã£o clara de compra:
    - Se existir link de pagamento (${approvedCheckoutLink ? 'SIM' : 'NÃƒO'}) ou Pix manual configurado (${hasPixManual ? 'SIM' : 'NÃƒO'}), sinalize o fechamento com a tag [TRIGGER_CHECKOUT] e diga em uma frase curta que o pagamento seguro jÃ¡ estÃ¡ disponÃ­vel no chat.
    - Se NENHUMA forma de pagamento estiver cadastrada, informe com transparÃªncia: "O link de pagamento ainda estÃ¡ sendo preparado pela nossa equipe. Caso queira, posso tirar mais dÃºvidas sobre o produto enquanto isso!"
