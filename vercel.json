@@ -4,6 +4,10 @@
   "outputDirectory": "dist",
   "routes": [
     {
+      "src": "/mascote.jpg",
+      "dest": "/api/agents.js?path=og-mascote"
+    },
+    {
       "src": "/api/agents/(.*)",
       "dest": "/api/agents.js?path=$1"
     },

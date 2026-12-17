@@ -11,6 +11,7 @@ import {
   getPlanLimits,
   listPlans,
 } from '../server/src/subscriptionStore.js';
+import { OG_MASCOTE_JPEG_BASE64 } from '../server/src/ogMascote.js';
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL ||
@@ -163,6 +164,16 @@ export default async function handler(req, res) {
 
   if (req.method === 'OPTIONS') {
     return responder(res, 200, {});
+  }
+
+  // GET /mascote.jpg (rota no vercel.json) — imagem pública de compartilhamento
+  // (og:image) com o mascote. Sem autenticação, antes da checagem de x-user-id.
+  if (req.method === 'GET' && req.query && req.query.path === 'og-mascote') {
+    const img = Buffer.from(OG_MASCOTE_JPEG_BASE64, 'base64');
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Length', String(img.length));
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    return res.status(200).send(img);
   }
 
   const userId = req.headers['x-user-id'];
