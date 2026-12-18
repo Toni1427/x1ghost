@@ -519,8 +519,8 @@ export default async function handler(req, res) {
       updatedAgent = { ...agente, ...updateData };
     }
 
-    // Sincroniza public_attendances
-    const publicStatus = status === 'active' ? 'active' : 'paused';
+    // Sincroniza public_attendances. Sem status no pedido, preserva o
+    // status público atual: editar ficha/preço não pode pausar o agente.
     try {
       await updatePublicationData(agente.slug, userId, (pub) => ({
         ...pub,
@@ -530,7 +530,7 @@ export default async function handler(req, res) {
         initial_greeting: initial_greeting || pub.initial_greeting,
         description: description !== undefined ? description : pub.description,
         benefits: benefits !== undefined ? benefits : pub.benefits,
-        status: publicStatus,
+        status: status === undefined ? pub.status : (status === 'active' ? 'active' : 'paused'),
         updated_at: now,
       }));
     } catch (syncErr) {
