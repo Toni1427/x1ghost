@@ -3,6 +3,7 @@ import { SignIn, SignUp } from '@clerk/clerk-react';
 import { dark } from '@clerk/themes';
 import { Shield } from 'lucide-react';
 import { detectLanguage, AUTH_PAGE_TEXT } from '../../lib/i18n';
+import { LOGIN_GHOST_WORDMARK } from './loginGhostWordmark';
 
 interface AuthPageProps {
   onBypassDev?: () => void;
@@ -21,25 +22,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBypassDev, isKeyMissing })
 
       {/* Main Minimalist Container */}
       <div className="relative z-10 my-auto w-full max-w-md py-4 flex flex-col items-center text-center">
-        {/* Logo in Highlight */}
-        <div className="mb-3 transition-transform hover:scale-105 duration-300">
+        {/* Approved executive ghost + standard wordmark (X white, bigger 1 green, Ghost white) */}
+        <h1 className="sr-only">X1 Ghost</h1>
+        <div className="mb-1 transition-transform hover:scale-[1.03] duration-300">
           <img
-            src="/logo.png"
-            alt="X1 Ghost"
-            className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_0_25px_rgba(0,255,0,0.6)]"
+            src={LOGIN_GHOST_WORDMARK}
+            alt="Fantasma executivo X1 Ghost acenando"
+            className="w-56 sm:w-64 h-auto object-contain drop-shadow-[0_0_28px_rgba(34,255,102,0.45)]"
           />
         </div>
 
-        {/* Title */}
-        <h1 className="text-3xl sm:text-4xl font-black tracking-wider flex items-center justify-center gap-1.5 mb-2">
-          <span className="text-white">X1</span>
-          <span className="text-[#00FF00] drop-shadow-[0_0_15px_rgba(0,255,0,0.8)]">
-            Ghost
-          </span>
-        </h1>
-
         {/* Dynamic Subtitle */}
-        <p className="text-sm sm:text-base text-gray-400 font-medium mb-6">
+        <p className="text-sm sm:text-base text-white font-medium mb-5">
           {text.subtitle}
         </p>
 
