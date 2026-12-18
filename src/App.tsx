@@ -247,11 +247,13 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
     }
   }, [clerkUserId, isDevBypass, handleUpdateFlow]);
 
-  // Restart chat simulation
+  // Restart chat simulation: limpa a conversa salva e volta para a tela
+  // inicial (INICIAR ATENDIMENTO), para testar a saudação do zero.
   const handleRestartChat = () => {
     clearChatSimulatorSession(
       getChatSimulatorStorageKey(clerkUserId, flow.id)
     );
+    setActiveTab('chat');
     setChatKey((prev) => prev + 1);
   };
 
@@ -443,11 +445,11 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                 {/* Restart Chat */}
                 <button
                   onClick={handleRestartChat}
-                  title="Reiniciar Simulação do Início"
+                  title="Limpar conversa e voltar para a tela INICIAR ATENDIMENTO"
                   className="whitespace-nowrap text-[11px] lg:text-xs font-medium tracking-tight px-2 py-1.5 text-gray-400 hover:text-[#00FF00] bg-[#121212] hover:bg-[#1a1a1a] border border-[#222] rounded-lg transition-colors flex items-center gap-1 shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  <span>Reiniciar</span>
+                  <span>Limpar conversa</span>
                 </button>
               </>
             )}
@@ -524,12 +526,21 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
                   ))}
                 </div>
                 {activeTab === 'chat' && (
-                  <button
-                    onClick={() => { setIsProfileModalOpen(true); setIsMobileMenuOpen(false); }}
-                    className="flex items-center gap-1.5 bg-[#121212] border border-[#222] rounded-lg px-3 py-2 text-xs font-bold text-gray-200 active:scale-95"
-                  >
-                    <UserCog className="w-4 h-4 text-[#00FF00]" /> Perfil
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => { handleRestartChat(); setIsMobileMenuOpen(false); }}
+                      title="Limpar conversa e voltar para a tela INICIAR ATENDIMENTO"
+                      className="flex items-center gap-1.5 bg-[#121212] border border-[#222] rounded-lg px-3 py-2 text-xs font-bold text-gray-200 active:scale-95"
+                    >
+                      <RotateCcw className="w-4 h-4 text-[#00FF00]" /> Limpar conversa
+                    </button>
+                    <button
+                      onClick={() => { setIsProfileModalOpen(true); setIsMobileMenuOpen(false); }}
+                      className="flex items-center gap-1.5 bg-[#121212] border border-[#222] rounded-lg px-3 py-2 text-xs font-bold text-gray-200 active:scale-95"
+                    >
+                      <UserCog className="w-4 h-4 text-[#00FF00]" /> Perfil
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

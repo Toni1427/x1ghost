@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoreVertical, ArrowLeft, Mic, Settings, Video, Phone } from 'lucide-react';
+import { MoreVertical, Mic, Settings, Video, Phone } from 'lucide-react';
 import { SupportedLanguage, AttendantStatusType } from '../../types';
 import { UI_TEXT } from '../../lib/i18n';
 
@@ -91,17 +91,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           }`}
         title={!isPublicView ? 'Clique para personalizar o perfil do atendente' : undefined}
       >
-        {!isPublicView && (
-          <button
-            type="button"
-            className="text-[#e9edef] hover:text-white p-1 -ml-1 rounded-none transition-colors md:hidden"
-            title="Voltar"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-        )}
-
         {/* Circular Avatar with 1:1 aspect ratio and status indicator */}
         <div className="relative shrink-0">
           <img
