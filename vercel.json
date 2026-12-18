@@ -56,6 +56,14 @@
       "dest": "/index.html"
     },
     {
+      "src": "/privacidade",
+      "dest": "/privacidade.html"
+    },
+    {
+      "src": "/termos",
+      "dest": "/termos.html"
+    },
+    {
       "handle": "filesystem"
     },
     {
