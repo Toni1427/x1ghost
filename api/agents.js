@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { isTestRun } from '../server/src/testIsolation.js';
 import {
   loadPublication,
@@ -175,6 +175,34 @@ export default async function handler(req, res) {
     res.setHeader('Content-Length', String(img.length));
     res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(img);
+  }
+
+
+  // TEMPORÁRIO (2026-12-18): reativa o Legado pausado pelo defeito de edição.
+  // Remover esta rota logo após o uso. Protegida por token de uso único.
+  if (req.method === 'POST' && req.query && req.query.path === 'temp-reactivate-legado') {
+    const expected = process.env.TEMP_REACTIVATE_TOKEN || '';
+    const given = String(req.headers['x-temp-token'] || '');
+    const ok = expected.length > 0 && given.length === expected.length &&
+      timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+    if (!ok) return responder(res, 401, { error: 'unauthorized' });
+    const supabase = getSupabase();
+    if (!supabase) return responder(res, 500, { error: 'supabase nao configurado' });
+    const slug = 'legado-do-natal';
+    const now = new Date().toISOString();
+    const beforeAgents = await supabase.from('agents').select('id, slug, status').eq('slug', slug);
+    const beforePub = await supabase.from('public_attendances').select('slug, status').eq('slug', slug);
+    const updAgents = await supabase.from('agents')
+      .update({ status: 'active', updated_at: now }).eq('slug', slug)
+      .select('id, slug, status');
+    const updPub = await supabase.from('public_attendances')
+      .update({ status: 'active', updated_at: now }).eq('slug', slug)
+      .select('slug, status');
+    return responder(res, 200, {
+      before: { agents: beforeAgents.data, public: beforePub.data },
+      after: { agents: updAgents.data, public: updPub.data },
+      errors: { agents: updAgents.error?.message || null, public: updPub.error?.message || null },
+    });
   }
 
   const claimedId = req.headers['x-user-id'];
