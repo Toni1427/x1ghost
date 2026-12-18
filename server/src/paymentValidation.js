@@ -204,7 +204,10 @@ export function parsePriceToCents(priceInput) {
   if (!priceInput || typeof priceInput !== 'string') return 0;
 
   const raw = priceInput.trim();
-  const cleaned = raw.replace(/[^\d.,]/g, '');
+  // Usa somente o primeiro valor monetário: "R$ 19,90 (de R$ 59,90)" é
+  // 1990 centavos, nunca a junção dos dois preços.
+  const firstPrice = raw.match(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?/);
+  const cleaned = firstPrice ? firstPrice[0] : '';
   if (!cleaned) return 0;
 
   let normalized = cleaned;

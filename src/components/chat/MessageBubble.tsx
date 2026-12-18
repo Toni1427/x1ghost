@@ -134,10 +134,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         })()}
 
         {/* Image Message */}
-        {node.type === 'image' && node.mediaUrl && (
+        {node.type === 'image' && (node.mediaUrl || node.uploadedImageUrl || node.mediaUrls?.[language] || node.mediaUrls?.pt) && (
           <div className="mb-2 -mx-1.5 -mt-1 rounded-t-xl overflow-hidden">
             <img
-              src={node.mediaUrl}
+              src={node.mediaUrl || node.uploadedImageUrl || node.mediaUrls?.[language] || node.mediaUrls?.pt}
               alt={node.uploadedImageName || 'Imagem enviada'}
               className="w-full max-h-72 object-cover rounded-xl"
               loading="lazy"

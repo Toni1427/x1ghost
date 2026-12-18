@@ -738,3 +738,9 @@ test('12. Conversão e Validação Rigorosa de Moeda para Pix (Apenas BRL)', () 
   assert.equal(formatCentsToBrl(1990), 'R$ 19,90');
   assert.equal(formatCentsToBrl(125050), 'R$ 1.250,50');
 });
+
+test('parsePriceToCents usa só o primeiro preço quando há âncora', () => {
+  assert.equal(parsePriceToCents('R$ 19,90 (de R$ 59,90)'), 1990);
+  assert.equal(parsePriceToCents('de R$ 59,90 por R$ 19,90'), 5990);
+  assert.equal(parsePriceToCents('R$ 1.250,50'), 125050);
+});

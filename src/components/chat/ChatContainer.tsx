@@ -252,6 +252,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [hasNewMessages, setHasNewMessages] = useState(false);
+  const stickToBottomRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
 
   // Restore persisted session messages on mount (for public buyer chat)
   useEffect(() => {
@@ -367,6 +369,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     if (lastMessageRef.current) {
       lastMessageRef.current.scrollIntoView({ behavior, block: 'end' });
     }
+    stickToBottomRef.current = true;
     setHasNewMessages(false);
   };
 
@@ -374,6 +377,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     const target = e.currentTarget;
     const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
     const scrolledUp = distanceToBottom > 100;
+    // Só desliga o auto-scroll quando a pessoa rola para cima de propósito.
+    // Mensagem longa alinhada pelo início não pode desligar as próximas.
+    if (distanceToBottom <= 100) stickToBottomRef.current = true;
+    else if (target.scrollTop < lastScrollTopRef.current - 2) stickToBottomRef.current = false;
+    lastScrollTopRef.current = target.scrollTop;
     setIsScrolledUp(scrolledUp);
     if (!scrolledUp) {
       setHasNewMessages(false);
@@ -412,10 +420,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   useEffect(() => {
     if (!lastMessageRef.current) return;
 
-    if (isScrolledUp) {
+    const lastMessage = messages[messages.length - 1];
+    if (!stickToBottomRef.current && lastMessage?.sender !== 'user') {
       setHasNewMessages(true);
       return;
     }
+    stickToBottomRef.current = true;
 
     const el = lastMessageRef.current;
     const isLongMessage = el.offsetHeight > window.innerHeight * 0.6; // maior que 60% da tela
@@ -424,8 +434,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       // Texto grande: mostra o INÍCIO
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
-      // Texto curto: mostra o FINAL normal
+      // Texto curto: mostra o FINAL normal. Repete após layout/imagem
+      // carregar, porque a altura pode crescer depois do primeiro scroll.
       el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      const timers = [120, 500].map((ms) => setTimeout(() => {
+        const box = messagesContainerRef.current;
+        if (box && stickToBottomRef.current) box.scrollTop = box.scrollHeight;
+      }, ms));
+      return () => timers.forEach(clearTimeout);
     }
   }, [messages, headerStatus, activeOptions]); // roda toda vez que chega mensagem nova
 
@@ -473,7 +489,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           id: newItem.id,
           sender: 'bot',
           text: node.content?.[language] || node.content?.pt,
-          mediaUrl: node.mediaUrl || node.uploadedAudioUrl,
+          mediaUrl: node.mediaUrl || node.uploadedImageUrl || node.mediaUrls?.[language] || node.mediaUrls?.pt || node.uploadedAudioUrl,
           nodeType: node.type,
           fileData: node.fileData,
           checkoutUrl: node.checkoutOffer?.checkoutUrl,
