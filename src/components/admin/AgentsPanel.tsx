@@ -393,10 +393,10 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                     key={plan.id}
                     onClick={() => {
                       const url = plan.id === 'profissional'
-                        ? 'https://pay.kiwify.com.br/PEkfmo3'
-                        : 'https://pay.kiwify.com.br/PEkfmo3';
+                        ? 'https://pay.cakto.com.br/32pzxi6_1488349'
+                        : 'https://pay.cakto.com.br/hf2k6sw_1488322';
                       showSnack(
-                        `Acesse o checkout do plano ${plan.name} para concluir a assinatura.`,
+                        `Acesse a página de pagamento do plano ${plan.name} para concluir a assinatura.`,
                         'success'
                       );
                       if (typeof window !== 'undefined') window.open(url, '_blank');
@@ -419,7 +419,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                 ))}
               </div>
               <p className="text-[11px] text-gray-500">
-                Após o pagamento aprovado via Kiwify, a assinatura é ativada automaticamente.
+                Após o pagamento aprovado, a assinatura é ativada automaticamente. Use o mesmo e-mail da sua conta do X1 Ghost.
               </p>
             </div>
           </div>
@@ -533,8 +533,8 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
               {subscription?.hasActiveSubscription && subscription?.canCreateMore === false && (
                 <button
                   onClick={() => {
-                    const url = 'https://pay.kiwify.com.br/PEkfmo3';
-                    showSnack('Acesse o checkout para fazer upgrade do seu plano.', 'success');
+                    const url = 'https://pay.cakto.com.br/32pzxi6_1488349';
+                    showSnack('Acesse a página de pagamento para fazer upgrade do seu plano.', 'success');
                     if (typeof window !== 'undefined') window.open(url, '_blank');
                   }}
                   className="text-[10px] font-bold text-[#00FF00] hover:underline ml-2"
