@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { authHeaders } from '../../lib/authHeaders';
 import {
   ShoppingBag,
   CheckCircle,
@@ -61,7 +62,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
     setIsLoading(true);
     try {
       const res = await fetch(`/api/payment/orders?sellerId=${userId}`, {
-        headers: { 'x-user-id': userId },
+        headers: await authHeaders(userId),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -90,7 +91,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-id': userId,
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({
           orderId: confirmModalOrder.id,
@@ -121,7 +122,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-id': userId,
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({ action: 'reprocess_delivery', orderId }),
       });
@@ -142,7 +143,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-id': userId,
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({ action: 'cancel', orderId, reason: 'Cancelamento manual pelo vendedor' }),
       });
@@ -161,7 +162,7 @@ export const OrdersPanel: React.FC<OrdersPanelProps> = ({ userId = 'default_sell
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-id': userId,
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({ action: 'audit_logs', orderId: order.id }),
       });

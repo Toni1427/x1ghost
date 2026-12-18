@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { authHeaders } from '../../lib/authHeaders';
 import {
   FlowConfig,
   FlowNode,
@@ -351,7 +352,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     if (!userId || !publicSlug) return;
     const response = await fetch(
       `/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`,
-      { headers: { Accept: 'application/json', 'x-user-id': userId } }
+      { headers: { Accept: 'application/json', ...(await authHeaders(userId)) } }
     );
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) {
@@ -367,9 +368,12 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       return;
     }
     let cancelled = false;
-    fetch(`/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`, {
-      headers: { Accept: 'application/json', 'x-user-id': userId },
-    })
+    authHeaders(userId)
+      .then((auth) =>
+        fetch(`/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`, {
+          headers: { Accept: 'application/json', ...auth },
+        })
+      )
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
         if (!cancelled) setWebhookSetup(response.ok && data.success ? data.webhook : null);
@@ -440,7 +444,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       try {
         const response = await fetch(
           `/api/payment/webhook-config?slug=${encodeURIComponent(publicSlug)}`,
-          { headers: { Accept: 'application/json', 'x-user-id': userId } }
+          { headers: { Accept: 'application/json', ...(await authHeaders(userId)) } }
         );
         const data = await response.json().catch(() => ({}));
         if (response.ok && data.success) {
@@ -567,7 +571,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     try {
       const response = await fetch('/api/payment/integration-server-test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': userId },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
         body: JSON.stringify({ slug: publicSlug }),
       });
       const data = await response.json().catch(() => ({}));
@@ -593,7 +597,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     try {
       const response = await fetch('/api/payment/integration-provider-test-start', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': userId },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
         body: JSON.stringify({ slug: publicSlug }),
       });
       const data = await response.json().catch(() => ({}));
@@ -673,7 +677,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-id': userId,
+        ...(await authHeaders(userId)),
       },
       body: JSON.stringify({
         userId,
@@ -711,7 +715,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-id': userId,
+        ...(await authHeaders(userId)),
       },
       body: JSON.stringify({
         userId,
@@ -774,7 +778,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-user-id': userId,
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({
           userId,
@@ -1018,7 +1022,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       const response = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
         body: JSON.stringify({
           filename: file.name,
           base64,
@@ -1088,7 +1092,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       const response = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
         body: JSON.stringify({
           filename: file.name,
           base64,
@@ -1160,7 +1164,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
       const contentType = kind === 'pdf' ? 'application/pdf' : file.type || 'image/jpeg';
       const response = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
         body: JSON.stringify({
           filename: file.name,
           base64,
@@ -1261,7 +1265,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(userId ? { 'x-user-id': userId } : {}),
+          ...(await authHeaders(userId)),
         },
         body: JSON.stringify({
           nodes: flow.nodes,
@@ -1313,7 +1317,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
           const base64 = (reader.result as string).split(',')[1];
           const response = await fetch('/api/upload', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(await authHeaders(userId)) },
             body: JSON.stringify({
               filename: file.name,
               base64,

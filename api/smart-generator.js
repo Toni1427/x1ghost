@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { authenticateSeller } from '../server/src/clerkAuth.js';
 
 const PRODUCT_FIELDS = [
   'productName',
@@ -90,6 +91,9 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método não permitido.' });
   }
+
+  const auth = await authenticateSeller(req, req.headers?.['x-user-id']);
+  if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   if (Object.hasOwn(body, 'url') || Object.hasOwn(body, 'rawContent')) {

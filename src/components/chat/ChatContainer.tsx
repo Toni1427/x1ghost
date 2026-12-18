@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { authHeaders } from '../../lib/authHeaders';
 import { FlowConfig, FlowNode, ChoiceOption, SupportedLanguage } from '../../types';
 import { ChatHeader } from './ChatHeader';
 import { MessageBubble } from './MessageBubble';
@@ -620,7 +621,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       if (!isPublicView && !promptText.trim() && userId) {
         try {
           const configRes = await fetch(`/api/agent/config?userId=${encodeURIComponent(userId)}`, {
-            headers: { 'x-user-id': userId },
+            headers: await authHeaders(userId),
           });
           if (configRes.ok) {
             const configData = await configRes.json().catch(() => ({}));
@@ -719,11 +720,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         signal: requestController.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...(userId ? { 'x-user-id': userId } : {}),
+          ...(!isPublicView && userId ? await authHeaders(userId) : {}),
         },
         body: JSON.stringify({
           message: textToSend,
-          userId,
+          userId: isPublicView ? undefined : userId,
           history,
           language,
           mode: 'autonomous',

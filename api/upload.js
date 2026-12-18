@@ -1,5 +1,6 @@
 import { put } from '@vercel/blob';
 import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets } from '../server/src/supabaseStorage.js';
+import { authenticateSeller } from '../server/src/clerkAuth.js';
 
 /**
  * Upload de arquivos (áudio, imagem, PDF) para o funil.
@@ -29,7 +30,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-user-id, Authorization'
   );
 
   if (req.method === 'OPTIONS') {
@@ -38,6 +39,12 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  // Upload é ferramenta do vendedor (foto, áudio, PDF): exige crachá válido.
+  const auth = await authenticateSeller(req, req.headers?.['x-user-id']);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   try {

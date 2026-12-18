@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Brain, Check, Copy, Info, Loader2, Sparkles } from 'lucide-react';
 import { SupportedLanguage } from '../../types';
+import { authHeaders } from '../../lib/authHeaders';
 
 interface ProductBrief {
   productName: string;
@@ -62,7 +63,7 @@ export const SmartGenerator: React.FC<SmartGeneratorProps> = ({ activeLanguage }
     try {
       const response = await fetch('/api/smart-generator', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ product: brief, targetLanguage: activeLanguage }),
       });
       const data = await response.json().catch(() => ({}));

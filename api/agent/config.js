@@ -4,6 +4,7 @@ import {
   saveSellerConfig,
 } from '../../server/src/sellerConfigStore.js';
 import { isTestRun } from '../../server/src/testIsolation.js';
+import { authenticateSeller } from '../../server/src/clerkAuth.js';
 
 const CLERK_API_BASE = 'https://api.clerk.com/v1';
 
@@ -176,7 +177,15 @@ export default async function handler(req, res) {
   }
 
   const clerkSecret = process.env.CLERK_SECRET_KEY;
-  const userId = req.headers['x-user-id'] || req.query.userId || req.body?.userId;
+  const claimedId = req.headers['x-user-id'] || req.query.userId || req.body?.userId;
+  // Config de vendedor só com crachá válido do dono. GET sem id continua
+  // devolvendo o modelo anônimo vazio (não vaza nada de ninguém).
+  let userId = claimedId;
+  if (claimedId) {
+    const auth = await authenticateSeller(req, claimedId);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    userId = auth.userId;
+  }
 
   if (req.method === 'GET') {
     if (!userId) {

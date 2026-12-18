@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { authHeaders } from './lib/authHeaders';
 import { ClerkProvider, SignedIn, SignedOut, UserButton, useUser, useClerk } from '@clerk/clerk-react';
 import { dark } from '@clerk/themes';
 import { defaultFlow } from './mockData/initialFlow';
@@ -129,9 +130,8 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
       }
     }
 
-    fetch(`/api/agent/config?userId=${clerkUserId}`, {
-      headers: { 'x-user-id': clerkUserId },
-    })
+    authHeaders(clerkUserId)
+      .then((headers) => fetch(`/api/agent/config?userId=${clerkUserId}`, { headers }))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) {
@@ -200,7 +200,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
     try {
       const saveRes = await fetch('/api/agent/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': clerkUserId },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(clerkUserId)) },
         body: JSON.stringify({
           userId: clerkUserId,
           mode: updated.mode || 'autonomous',
@@ -230,7 +230,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
       const publishRes = await fetch('/api/funnel/publish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-id': clerkUserId },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(clerkUserId)) },
         body: JSON.stringify({ userId: clerkUserId, slug, status: 'active', flow: updated }),
       });
       const publishData = await publishRes.json().catch(() => ({}));

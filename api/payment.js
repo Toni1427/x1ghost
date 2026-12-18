@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { authenticateSeller } from '../server/src/clerkAuth.js';
 import { put } from '@vercel/blob';
 import { getPublishedAttendanceAsync } from './public/chat.js';
 import { computeOrderStats } from '../server/src/orderStats.js';
@@ -425,12 +426,19 @@ function getSellerId(req) {
 }
 
 async function loadSellerPublication(req, slug) {
-  const sellerId = getSellerId(req);
-  if (!sellerId) {
+  const claimedId = getSellerId(req);
+  if (!claimedId) {
     const error = new Error('Autenticação necessária.');
     error.statusCode = 401;
     throw error;
   }
+  const auth = await authenticateSeller(req, claimedId);
+  if (!auth.ok) {
+    const error = new Error(auth.error);
+    error.statusCode = auth.status;
+    throw error;
+  }
+  const sellerId = auth.userId;
 
   const subscription = await verifyUserSubscription(sellerId);
   if (!subscription.active) {
@@ -694,7 +702,11 @@ export default async function handler(req, res) {
       if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
 
       const isAuthorizedBuyer = buyerSessionId && order.buyerSessionId === buyerSessionId;
-      const isAuthorizedSeller = sellerId && order.sellerId === sellerId;
+      let isAuthorizedSeller = false;
+      if (!isAuthorizedBuyer && sellerId && order.sellerId === sellerId) {
+        const auth = await authenticateSeller(req, sellerId);
+        isAuthorizedSeller = auth.ok;
+      }
       if (!isAuthorizedBuyer && !isAuthorizedSeller) {
         return res.status(403).json({ success: false, error: 'Acesso não autorizado ao pedido.' });
       }
@@ -736,8 +748,11 @@ export default async function handler(req, res) {
       const order = await getOrderByIdAsync(orderId);
       if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
 
-      if (buyerSessionId && order.buyerSessionId !== buyerSessionId && !sellerId) {
-        return res.status(403).json({ success: false, error: 'Acesso não autorizado.' });
+      if (buyerSessionId && order.buyerSessionId !== buyerSessionId) {
+        const auth = sellerId ? await authenticateSeller(req, sellerId) : { ok: false };
+        if (!auth.ok || order.sellerId !== auth.userId) {
+          return res.status(403).json({ success: false, error: 'Acesso não autorizado.' });
+        }
       }
 
       let finalProofUrl = proofUrl;
@@ -842,15 +857,18 @@ export default async function handler(req, res) {
   if (action === 'confirm-manual' || action === 'confirm_manual') {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
     try {
-      const sellerId = req.headers['x-user-id'] || req.body?.sellerId;
+      const claimedId = req.headers['x-user-id'] || req.body?.sellerId;
       const { orderId, justification } = req.body || {};
 
-      if (!sellerId) {
+      if (!claimedId) {
         return res.status(401).json({
           success: false,
           error: 'Autenticação necessária para confirmação manual.',
         });
       }
+      const auth = await authenticateSeller(req, claimedId);
+      if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+      const sellerId = auth.userId;
       if (!orderId) return res.status(400).json({ success: false, error: 'orderId é obrigatório.' });
 
       const order = await getOrderByIdAsync(orderId);
@@ -894,8 +912,11 @@ export default async function handler(req, res) {
 
   // 5. LISTAR / GERENCIAR PEDIDOS DO VENDEDOR (GET/POST /api/payment/orders)
   if (action === 'orders') {
-    const sellerId = req.headers['x-user-id'] || req.query.sellerId;
-    if (!sellerId) return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+    const claimedId = req.headers['x-user-id'] || req.query.sellerId;
+    if (!claimedId) return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+    const auth = await authenticateSeller(req, claimedId);
+    if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+    const sellerId = auth.userId;
 
     if (req.method === 'GET') {
       try {

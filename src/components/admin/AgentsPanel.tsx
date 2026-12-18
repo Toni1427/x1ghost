@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { authHeaders } from '../../lib/authHeaders';
 import {
   Plus,
   Edit2,
@@ -69,8 +70,8 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
 
-  const authHeaders = (extra: Record<string, string> = {}) => ({
-    'x-user-id': userId,
+  const sellerHeaders = async (extra: Record<string, string> = {}) => ({
+    ...(await authHeaders(userId)),
     Accept: 'application/json',
     ...extra,
   });
@@ -113,7 +114,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     setError(null);
     try {
       const res = await fetch('/api/agents', {
-        headers: authHeaders(),
+        headers: await sellerHeaders(),
       });
       if (!res.ok) throw new Error('Não foi possível carregar os agentes.');
       const data = await res.json();
@@ -136,7 +137,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     setSubscriptionLoading(true);
     try {
       const res = await fetch('/api/agents/subscription', {
-        headers: authHeaders(),
+        headers: await sellerHeaders(),
       });
       if (!res.ok) {
         // Sem backend de assinatura configurado ainda: segue sem bloqueio.
@@ -199,7 +200,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
 
       const res = await fetch('/api/agents', {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: await sellerHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -243,7 +244,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
 
       const res = await fetch(`/api/agents/${editingAgent.id}`, {
         method: 'PATCH',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: await sellerHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -277,7 +278,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     try {
       const res = await fetch(`/api/agents/${agent.id}/toggle`, {
         method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: await sellerHeaders({ 'Content-Type': 'application/json' }),
       });
       const data = await res.json();
 
@@ -310,7 +311,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
     try {
       const res = await fetch(`/api/agents/${agent.id}`, {
         method: 'DELETE',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: await sellerHeaders({ 'Content-Type': 'application/json' }),
       });
       const data = await res.json();
 

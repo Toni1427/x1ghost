@@ -14,6 +14,7 @@ import {
   getStorageStatus,
 } from '../../server/src/publicationStore.js';
 import { isSellerConfigReservedSlug } from '../../server/src/sellerConfigStore.js';
+import { authenticateSeller } from '../../server/src/clerkAuth.js';
 
 const SUPPORTED_LANGUAGES = ['pt', 'en', 'es'];
 
@@ -347,7 +348,10 @@ async function handleTranslate(req, res) {
   }
 
   const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
-  const userId = req.headers['x-user-id'] || req.body?.userId;
+  const claimedId = req.headers['x-user-id'] || req.body?.userId;
+  const auth = await authenticateSeller(req, claimedId);
+  if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+  const userId = auth.userId;
   const rateLimitKey = userId ? `user:translate:${userId}` : `ip:translate:${clientIp}`;
   const rateStatus = checkRateLimit(rateLimitKey, 10, 60000);
 
@@ -526,7 +530,7 @@ async function handlePublish(req, res) {
     return res.status(200).end();
   }
 
-  const userId = req.headers['x-user-id'] || req.query.userId || req.body?.userId;
+  let userId = req.headers['x-user-id'] || req.query.userId || req.body?.userId;
 
   // ---------------------------------------------------------------- GET
   if (req.method === 'GET') {
@@ -586,6 +590,12 @@ async function handlePublish(req, res) {
       error: 'Faça login para publicar o atendimento.',
     });
   }
+
+  const auth = await authenticateSeller(req, userId);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ success: false, error: auth.error });
+  }
+  userId = auth.userId;
 
   const sub = await verifyUserSubscription(userId);
   if (!sub.active) {

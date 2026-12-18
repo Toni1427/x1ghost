@@ -1,6 +1,7 @@
-﻿import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import { checkRateLimit } from '../server/src/rateLimiter.js';
 import { verifyUserSubscription } from '../server/src/clerkService.js';
+import { authenticateSeller } from '../server/src/clerkAuth.js';
 import { validateBackendPaymentUrl } from '../server/src/extractorService.js';
 import { loadPublication } from '../server/src/publicationStore.js';
 import { createClient } from '@supabase/supabase-js';
@@ -77,7 +78,17 @@ export default async function handler(req, res) {
 
   // 1. Rate Limiting Check (Max 20 requests per minute per IP / User)
   const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
-  const userId = req.headers['x-user-id'] || req.body.userId;
+  const claimedId = req.headers['x-user-id'] || req.body?.userId;
+  const isPublicAttendance = Boolean(req.body?.slug);
+  // Comprador no link público não tem login: o vendedor vem da publicação
+  // salva no servidor. Já o simulador do painel (sem slug público) é área do
+  // vendedor e exige o crachá dele.
+  let userId = isPublicAttendance ? null : claimedId;
+  if (!isPublicAttendance && claimedId) {
+    const auth = await authenticateSeller(req, claimedId);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    userId = auth.userId;
+  }
   const rateLimitKey = userId ? `user:${userId}` : `ip:${clientIp}`;
   const rateStatus = checkRateLimit(rateLimitKey, 20, 60000);
 
@@ -390,7 +401,21 @@ Diretrizes:
         const model = genAI.getGenerativeModel({ model: modelName });
         const result = await model.generateContent({ contents });
         replyText = result.response.text();
-        if (replyText) break;
+        if (replyText) {
+          // Medição de custo por conversa: só números de tokens, sem conteúdo.
+          const usage = result.response.usageMetadata || {};
+          console.log(JSON.stringify({
+            event: 'x1_chat_usage',
+            model: modelName,
+            slug: publicSlug || null,
+            sellerId: published?.seller_id || userId || null,
+            promptTokens: usage.promptTokenCount ?? null,
+            replyTokens: usage.candidatesTokenCount ?? null,
+            thoughtTokens: usage.thoughtsTokenCount ?? null,
+            totalTokens: usage.totalTokenCount ?? null,
+          }));
+          break;
+        }
       } catch (err) {
         lastError = err;
         console.warn(`Model ${modelName} failed, trying next candidate:`, err.message);

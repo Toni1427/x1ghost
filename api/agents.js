@@ -12,6 +12,7 @@ import {
   listPlans,
 } from '../server/src/subscriptionStore.js';
 import { OG_MASCOTE_JPEG_BASE64 } from '../server/src/ogMascote.js';
+import { authenticateSeller } from '../server/src/clerkAuth.js';
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL ||
@@ -125,7 +126,7 @@ function responder(res, code, body) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, Authorization');
   res.setHeader('Content-Type', 'application/json');
   return res.status(code).json(body);
 }
@@ -159,7 +160,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, Authorization');
   res.setHeader('Content-Type', 'application/json');
 
   if (req.method === 'OPTIONS') {
@@ -176,10 +177,15 @@ export default async function handler(req, res) {
     return res.status(200).send(img);
   }
 
-  const userId = req.headers['x-user-id'];
-  if (!userId) {
-    return responder(res, 401, { error: 'x-user-id é obrigatório.' });
+  const claimedId = req.headers['x-user-id'];
+  if (!claimedId) {
+    return responder(res, 401, { error: 'Faça login para continuar.' });
   }
+  const auth = await authenticateSeller(req, claimedId);
+  if (!auth.ok) {
+    return responder(res, auth.status, { error: auth.error });
+  }
+  const userId = auth.userId;
 
   const supabase = getSupabase();
   const usingMemory = (!supabase || isTestRun()) && !supabaseMock;
