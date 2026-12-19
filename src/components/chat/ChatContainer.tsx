@@ -641,8 +641,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
           });
           if (configRes.ok) {
             const configData = await configRes.json().catch(() => ({}));
-            const fetchedPrompt =
-              configData?.autonomous_prompt ||
+            const sellerSlug = configData?.flow?.public_slug || configData?.public_slug;
+            const fetchedPrompt = sellerSlug && flow.public_slug && sellerSlug !== flow.public_slug
+              ? ''
+              : configData?.autonomous_prompt ||
               configData?.flow?.autonomous_prompt ||
               configData?.active_config?.raw_text ||
               '';

@@ -438,6 +438,63 @@ export default async function handler(req, res) {
   }
 
   /* ========================================================================
+     GET /api/agents/:id/config — snapshot editável do agente selecionado
+     Somente o dono lê. É o que permite configurar Pix/PDF de um agente
+     sem carregar (nem sobrescrever) a config do agente principal.
+     ======================================================================== */
+  if (req.method === 'GET' && agentId && action === 'config') {
+    let agente;
+    if (usingMemory) {
+      agente = memoryFind(userId, agentId);
+      if (!agente || agente.seller_id !== userId) {
+        return responder(res, 404, { error: 'Agente não encontrado ou não pertence a você.' });
+      }
+    } else {
+      const { data } = await supabase
+        .from('agents')
+        .select('*')
+        .eq('id', agentId)
+        .eq('seller_id', userId)
+        .single();
+      agente = data;
+      if (!agente) {
+        return responder(res, 404, { error: 'Agente não encontrado ou não pertence a você.' });
+      }
+    }
+
+    const { publication } = await loadPublication(agente.slug);
+    const ownedPublication =
+      publication && (!publication.seller_id || publication.seller_id === userId)
+        ? publication
+        : null;
+
+    // Nunca devolver segredos de webhook/token ao painel.
+    let safePublication = ownedPublication;
+    if (ownedPublication?.payment_config?.integratedProvider) {
+      const {
+        webhookSecretEncrypted: _ws,
+        mercadoPagoAccessTokenEncrypted: _mp,
+        webhookSecret: _plainWs,
+        mercadoPagoAccessToken: _plainMp,
+        ...safeIntegrated
+      } = ownedPublication.payment_config.integratedProvider;
+      safePublication = {
+        ...ownedPublication,
+        payment_config: {
+          ...ownedPublication.payment_config,
+          integratedProvider: safeIntegrated,
+        },
+      };
+    }
+
+    return responder(res, 200, {
+      success: true,
+      agent: agente,
+      publication: safePublication,
+    });
+  }
+
+  /* ========================================================================
      PATCH /api/agents/:id — atualiza agente
      ======================================================================== */
   if (req.method === 'PATCH' && agentId && !action) {

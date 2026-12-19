@@ -90,6 +90,10 @@ interface FlowBuilderProps {
   onLanguageChange: (lang: SupportedLanguage) => void;
   userId?: string;
   view?: 'agent' | 'checkout';
+  /** Slug do agente selecionado no painel; trava o destino do salvamento. */
+  selectedSlug?: string;
+  /** false = salvar/publicar só no snapshot deste slug, nunca na config do vendedor. */
+  isPrimaryAgent?: boolean;
 }
 
 const linesToList = splitTextLines;
@@ -123,6 +127,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   onLanguageChange,
   userId,
   view = 'agent',
+  selectedSlug,
+  isPrimaryAgent = true,
 }) => {
   // Executa migração idempotente de dados legados no carregamento inicial
   const initialMigration = useRef(migrateLegacyAgentData(flow)).current;
@@ -635,7 +641,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     return {
       ...flow,
       mode: 'autonomous',
-      public_slug: publicSlug,
+      public_slug: selectedSlug || publicSlug,
       autonomous_prompt: compiledPrompt,
       autonomous_product_name: '',
       autonomous_product_price: '',
@@ -671,6 +677,13 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const saveToBackend = async (flowToSave: FlowConfig) => {
     if (!userId) {
       throw new Error('Faça login para salvar a configuração do atendimento.');
+    }
+    if (!isPrimaryAgent) {
+      // Agente não-principal: persiste somente no snapshot do próprio slug.
+      // Gravar em /api/agent/config sobrescreveria o agente principal.
+      const status = flowToSave.published_status === 'active' ? 'active' : 'paused';
+      await publishAttendance({ ...flowToSave, public_slug: selectedSlug || flowToSave.public_slug }, status);
+      return { success: true, config: {} };
     }
 
     const res = await fetch('/api/agent/config', {
@@ -772,6 +785,21 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
 
       if (!userId) {
         throw new Error('Faça login para salvar a configuração do atendimento.');
+      }
+
+      if (!isPrimaryAgent) {
+        const status = activateNow || publishedStatus === 'active' ? 'active' : 'paused';
+        await publishAttendance(flowToSave, status);
+        onUpdateFlow(flowForAgentStorage({ ...flowToSave, published_status: status }));
+        setPublishedStatus(status);
+        if (activateNow) {
+          setActivationSuccess(true);
+          setTimeout(() => setActivationSuccess(false), 3000);
+        } else {
+          setAutonomousSaveSuccess(true);
+          setTimeout(() => setAutonomousSaveSuccess(false), 3000);
+        }
+        return;
       }
 
       const res = await fetch('/api/agent/config', {
@@ -2458,7 +2486,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      value={publicSlug}
+                      value={selectedSlug || publicSlug}
+                      disabled={Boolean(selectedSlug)}
                       onChange={(e) => {
                         const clean = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
                         setPublicSlug(clean);
@@ -2472,7 +2501,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                     </span>
                   </div>
                   <p className="text-[10px] text-gray-500 mt-1">
-                    Escolha um identificador único. Se já estiver em uso, tente outro nome.
+                    {selectedSlug ? 'Agente selecionado: o link fica travado para não salvar em outro agente.' : 'Escolha um identificador único. Se já estiver em uso, tente outro nome.'}
                   </p>
                 </div>
 

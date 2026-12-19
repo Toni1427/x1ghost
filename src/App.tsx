@@ -19,6 +19,14 @@ import {
   getChatSimulatorStorageKey,
 } from './lib/chatSimulatorSession';
 import {
+  agentFlowStorageKey,
+  flowFromAgentSnapshot,
+  resolveSelectedSlug,
+  selectedAgentStorageKey,
+  shouldSaveSellerConfig,
+  type SelectableAgent,
+} from './lib/agentSelection';
+import {
   Smartphone,
   Maximize2,
   RotateCcw,
@@ -92,6 +100,14 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
    * (não deve limpar a conversa) de "vendedor mudou a config" (deve reiniciar).
    */
   const [remoteConfigLoaded, setRemoteConfigLoaded] = useState(false);
+  // Agente selecionado para configurar (Simulador/Configurar/Checkout).
+  // A config única do vendedor pertence ao agente principal; os demais
+  // carregam/salvam somente no snapshot do próprio slug.
+  const [agentsList, setAgentsList] = useState<SelectableAgent[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState('');
+  const [primarySlug, setPrimarySlug] = useState('');
+  const [primaryFlow, setPrimaryFlow] = useState<FlowConfig | null>(null);
+  const [agentSwitchError, setAgentSwitchError] = useState<string | null>(null);
 
   const publicSlug = flow.public_slug || 'atendimento-oficial';
   // Link público sempre no domínio oficial (preview da Vercel é protegido).
@@ -112,82 +128,135 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
   const subscriptionStatus = user?.publicMetadata?.subscriptionStatus as string | undefined;
   const isSubscriptionInactive = !isDevBypass && (subscriptionStatus === 'inactive' || isServerBlocked);
 
+  const fetchAgentsList = useCallback(async (): Promise<SelectableAgent[]> => {
+    if (!clerkUserId || isDevBypass) return [];
+    const res = await fetch('/api/agents', {
+      headers: { ...(await authHeaders(clerkUserId)), Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => []);
+    const list = Array.isArray(data) ? data : [];
+    setAgentsList(list);
+    return list;
+  }, [clerkUserId, isDevBypass]);
+
+  const loadAgentFlow = useCallback(async (agent: SelectableAgent): Promise<FlowConfig> => {
+    if (!clerkUserId) throw new Error('Faça login para configurar o agente.');
+    const res = await fetch(`/api/agents/${agent.id}/config`, {
+      headers: { ...(await authHeaders(clerkUserId)), Accept: 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Não foi possível carregar a configuração deste agente.');
+    }
+    return flowFromAgentSnapshot({ agent: data.agent || agent, publication: data.publication });
+  }, [clerkUserId]);
+
+  const selectAgent = useCallback(async (slug: string, knownAgents?: SelectableAgent[], knownPrimaryFlow?: FlowConfig | null, knownPrimarySlug?: string) => {
+    if (!clerkUserId || isDevBypass) return;
+    setAgentSwitchError(null);
+    try {
+      const list = knownAgents && knownAgents.length > 0 ? knownAgents : await fetchAgentsList();
+      const agent = list.find((item) => item.slug === slug);
+      const effectivePrimarySlug = knownPrimarySlug ?? primarySlug;
+      const effectivePrimaryFlow = knownPrimaryFlow ?? primaryFlow;
+      if (!agent && slug !== effectivePrimarySlug) {
+        throw new Error('Agente não encontrado na sua conta.');
+      }
+      localStorage.setItem(selectedAgentStorageKey(clerkUserId), slug);
+      setSelectedSlug(slug);
+      setRemoteConfigLoaded(false);
+      if (shouldSaveSellerConfig(slug, effectivePrimarySlug) && effectivePrimaryFlow) {
+        setFlow(effectivePrimaryFlow);
+      } else if (agent) {
+        setFlow(await loadAgentFlow(agent));
+      }
+      setChatKey((prev) => prev + 1);
+      setRemoteConfigLoaded(true);
+    } catch (err) {
+      setRemoteConfigLoaded(true);
+      setAgentSwitchError(err instanceof Error ? err.message : 'Não foi possível trocar de agente.');
+    }
+  }, [clerkUserId, isDevBypass, fetchAgentsList, loadAgentFlow, primaryFlow, primarySlug]);
+
   // Load tenant agent config strictly isolated by Clerk user.id (pulado no dev mode)
   useEffect(() => {
     if (isDevBypass || !clerkUserId) {
-      // Em modo dev não existe config remota: o flow local já é a referência.
       setRemoteConfigLoaded(true);
       return;
     }
-    const storageKey = `x1_flow_config_${clerkUserId}`;
-    const cached = localStorage.getItem(storageKey);
-    if (cached) {
+    let cancelled = false;
+    (async () => {
       try {
-        const parsed = JSON.parse(cached);
-        if (parsed) setFlow((prev) => ({ ...prev, ...parsed }));
-      } catch {
-        // ignore
-      }
-    }
-
-    authHeaders(clerkUserId)
-      .then((headers) => fetch(`/api/agent/config?userId=${clerkUserId}`, { headers }))
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) {
-          setFlow((prev) => {
-            // Base do slug: config salva no servidor + estado local.
-            // (Não pode referenciar `merged` aqui — ainda não foi declarado.)
-            const slugSource: FlowConfig = {
-              ...prev,
-              ...(data.flow || {}),
-              agent_structured_data:
-                data.structured_data ||
-                data.flow?.agent_structured_data ||
-                prev.agent_structured_data,
-            };
-            const merged: FlowConfig = {
-              ...prev,
-              mode: data.mode || prev.mode || 'autonomous',
-              autonomous_prompt: data.autonomous_prompt || prev.autonomous_prompt,
-              autonomous_product_name: data.autonomous_product_name || prev.autonomous_product_name,
-              autonomous_product_price: data.autonomous_product_price || prev.autonomous_product_price,
-              autonomous_checkout_link: data.autonomous_checkout_link || prev.autonomous_checkout_link,
-              ...(data.flow || {}),
-              agent_structured_data:
-                data.structured_data ||
-                data.flow?.agent_structured_data ||
-                prev.agent_structured_data,
-              agent_active_config:
-                data.active_config ||
-                data.flow?.agent_active_config ||
-                prev.agent_active_config,
-              // Garante que o slug publicado seja preservado (não volta para padrão vazio)
-              public_slug:
-                data.flow?.public_slug ||
-                data.public_slug ||
-                prev.public_slug ||
-                generateUniqueSlug(slugSource),
-            };
-            localStorage.setItem(storageKey, JSON.stringify(merged));
-            return merged;
-          });
+        const storageKey = `x1_flow_config_${clerkUserId}`;
+        const headers = await authHeaders(clerkUserId);
+        const [configRes, list] = await Promise.all([
+          fetch(`/api/agent/config?userId=${clerkUserId}`, { headers }),
+          fetchAgentsList(),
+        ]);
+        const data = configRes.ok ? await configRes.json().catch(() => null) : null;
+        let merged: FlowConfig = { ...defaultFlow };
+        const cached = localStorage.getItem(storageKey);
+        if (cached) {
+          try { merged = { ...merged, ...JSON.parse(cached) }; } catch { /* ignore */ }
         }
-        setRemoteConfigLoaded(true);
-      })
-      .catch((err) => {
+        if (data) {
+          const slugSource: FlowConfig = {
+            ...merged,
+            ...(data.flow || {}),
+            agent_structured_data: data.structured_data || data.flow?.agent_structured_data || merged.agent_structured_data,
+          };
+          merged = {
+            ...merged,
+            mode: data.mode || merged.mode || 'autonomous',
+            autonomous_prompt: data.autonomous_prompt || merged.autonomous_prompt,
+            autonomous_product_name: data.autonomous_product_name || merged.autonomous_product_name,
+            autonomous_product_price: data.autonomous_product_price || merged.autonomous_product_price,
+            autonomous_checkout_link: data.autonomous_checkout_link || merged.autonomous_checkout_link,
+            ...(data.flow || {}),
+            agent_structured_data: data.structured_data || data.flow?.agent_structured_data || merged.agent_structured_data,
+            agent_active_config: data.active_config || data.flow?.agent_active_config || merged.agent_active_config,
+            public_slug: data.flow?.public_slug || data.public_slug || merged.public_slug || generateUniqueSlug(slugSource),
+          };
+          localStorage.setItem(storageKey, JSON.stringify(merged));
+        }
+        if (cancelled) return;
+        const mainSlug = merged.public_slug || '';
+        setPrimaryFlow(merged);
+        setPrimarySlug(mainSlug);
+        const persisted = localStorage.getItem(selectedAgentStorageKey(clerkUserId));
+        const initialSlug = resolveSelectedSlug(persisted, list, mainSlug);
+        if (initialSlug && !shouldSaveSellerConfig(initialSlug, mainSlug)) {
+          await selectAgent(initialSlug, list, merged, mainSlug);
+        } else {
+          setSelectedSlug(initialSlug || mainSlug);
+          setFlow(merged);
+          setRemoteConfigLoaded(true);
+        }
+      } catch (err) {
         console.warn('[App] Error fetching agent config:', err);
-        setRemoteConfigLoaded(true);
-      });
+        if (!cancelled) setRemoteConfigLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+    // selectAgent/fetchAgentsList estáveis o bastante; rodar 1x por usuário.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clerkUserId, isDevBypass]);
 
   const handleUpdateFlow = useCallback((updated: FlowConfig) => {
     setFlow(updated);
     if (clerkUserId && !isDevBypass) {
-      const storageKey = `x1_flow_config_${clerkUserId}`;
-      localStorage.setItem(storageKey, JSON.stringify(updated));
+      const slug = updated.public_slug || selectedSlug;
+      if (shouldSaveSellerConfig(slug, primarySlug)) {
+        setPrimaryFlow(updated);
+        localStorage.setItem(`x1_flow_config_${clerkUserId}`, JSON.stringify(updated));
+      } else if (slug) {
+        // Cache separado por agente: nunca gravar outro agente na config
+        // única do vendedor (era isso que misturava com o Legado).
+        localStorage.setItem(agentFlowStorageKey(clerkUserId, slug), JSON.stringify(updated));
+      }
     }
-  }, [clerkUserId, isDevBypass]);
+  }, [clerkUserId, isDevBypass, primarySlug, selectedSlug]);
 
   /**
    * Salvar o perfil da atendente (nome/foto) precisa persistir e republicar:
@@ -198,6 +267,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
     handleUpdateFlow(updated);
     if (!clerkUserId || isDevBypass) return;
     try {
+      if (shouldSaveSellerConfig(updated.public_slug || selectedSlug, primarySlug)) {
       const saveRes = await fetch('/api/agent/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders(clerkUserId)) },
@@ -216,6 +286,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
       const saveData = await saveRes.json().catch(() => ({}));
       if (!saveRes.ok || !saveData.success) {
         throw new Error(saveData.error || 'Não foi possível salvar o perfil no servidor.');
+      }
       }
 
       // Se o atendimento já está publicado e ativo, republica o snapshot para
@@ -245,7 +316,7 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
           : 'Não foi possível sincronizar o perfil. Salve e publique novamente na aba do agente.'
       );
     }
-  }, [clerkUserId, isDevBypass, handleUpdateFlow]);
+  }, [clerkUserId, isDevBypass, handleUpdateFlow, primarySlug, selectedSlug]);
 
   // Restart chat simulation: limpa a conversa salva e volta para a tela
   // inicial (INICIAR ATENDIMENTO), para testar a saudação do zero.
@@ -548,6 +619,33 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
         )}
       </header>
 
+      {/* Seletor do agente que Simulador/Configurar/Checkout estão editando */}
+      {agentsList.length > 0 && (
+        <div className="bg-[#0a0a0a] border-b border-[#1f241f] px-3 sm:px-4 py-2 flex items-center gap-2 shrink-0">
+          <label htmlFor="x1-agent-selector" className="text-[11px] font-bold text-gray-300 whitespace-nowrap">
+            Agente configurado:
+          </label>
+          <select
+            id="x1-agent-selector"
+            value={selectedSlug}
+            onChange={(e) => void selectAgent(e.target.value)}
+            className="min-w-0 flex-1 sm:flex-none bg-[#121212] border border-[#00FF00]/40 rounded-lg px-2 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-[#00FF00]"
+          >
+            {agentsList.map((agent) => (
+              <option key={agent.id} value={agent.slug}>
+                {agent.product_name || agent.slug} (/c/{agent.slug})
+              </option>
+            ))}
+          </select>
+          <span className="hidden sm:inline text-[10px] text-gray-500 font-mono truncate">
+            x1ghost.com/c/{selectedSlug}
+          </span>
+          {agentSwitchError && (
+            <span role="alert" className="text-[11px] text-red-300">{agentSwitchError}</span>
+          )}
+        </div>
+      )}
+
       {/* Main Content Area */}
       <main className={`flex-1 overflow-hidden relative flex items-center justify-center ${activeTab === 'chat' ? 'bg-[#111b21]' : 'bg-black'}`}>
         {activeTab === 'chat' && (
@@ -583,12 +681,15 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
           aria-hidden={activeTab !== 'builder' && activeTab !== 'checkout'}
         >
           <FlowBuilder
+            key={selectedSlug || flow.public_slug || 'principal'}
             flow={flow}
             onUpdateFlow={handleUpdateFlow}
             activeLanguage={language}
             onLanguageChange={setLanguage}
             userId={clerkUserId}
             view={activeTab === 'checkout' ? 'checkout' : 'agent'}
+            selectedSlug={selectedSlug || undefined}
+            isPrimaryAgent={shouldSaveSellerConfig(selectedSlug, primarySlug)}
           />
         </div>
 
@@ -606,7 +707,16 @@ const DashboardContent: React.FC<{ user: DashboardUser; isDevMode?: boolean }> =
 
         {activeTab === 'agentes' && (
           <div className="w-full h-full">
-            <AgentsPanel userId={clerkUserId || ''} />
+            <AgentsPanel
+              userId={clerkUserId || ''}
+              selectedSlug={selectedSlug}
+              onSelectAgent={(slug) => { void selectAgent(slug); setActiveTab('checkout'); }}
+              onAgentCreated={(slug) => { void selectAgent(slug); }}
+              onAgentDeleted={(slug) => {
+                void fetchAgentsList();
+                if (slug === selectedSlug && primarySlug) void selectAgent(primarySlug);
+              }}
+            />
           </div>
         )}
 

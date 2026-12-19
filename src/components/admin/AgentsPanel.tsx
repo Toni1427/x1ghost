@@ -55,9 +55,13 @@ type Subscription = {
 
 type AgentsPanelProps = {
   userId: string;
+  selectedSlug?: string;
+  onSelectAgent?: (slug: string) => void;
+  onAgentCreated?: (slug: string) => void;
+  onAgentDeleted?: (slug: string) => void;
 };
 
-export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
+export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId, selectedSlug, onSelectAgent, onAgentCreated, onAgentDeleted }) => {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -211,6 +215,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
 
       setOpenCreate(false);
       showSnack('Agente criado com sucesso.', 'success');
+      if (data?.slug) onAgentCreated?.(data.slug);
       fetchAgents();
       fetchSubscription();
     } catch (err: any) {
@@ -321,6 +326,7 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
 
       setDeleteTarget(null);
       showSnack('Agente excluído.', 'success');
+      onAgentDeleted?.(agent.slug);
       fetchAgents();
       fetchSubscription();
     } catch (err: any) {
@@ -696,6 +702,13 @@ export const AgentsPanel: React.FC<AgentsPanelProps> = ({ userId }) => {
                     </div>
 
                     <div className="flex gap-1">
+                      <button
+                        onClick={() => onSelectAgent?.(agent.slug)}
+                        disabled={saving}
+                        className={`flex-1 flex items-center justify-center gap-2 text-xs font-bold border rounded-lg px-3 py-1.5 transition-colors disabled:opacity-60 ${selectedSlug === agent.slug ? 'text-black bg-[#00FF00] border-[#00FF00]' : 'text-[#00FF00] border-[#00FF00]/50 hover:border-[#00FF00]'}`}
+                      >
+                        {selectedSlug === agent.slug ? 'Configurando este' : 'Configurar'}
+                      </button>
                       <button
                         onClick={() => {
                           setEditingAgent(agent);
