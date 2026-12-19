@@ -316,6 +316,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
   const [pixReceiverName, setPixReceiverName] = useState<string>(flow.payment_config?.pixManual?.receiverName || '');
   const [pixBankName, setPixBankName] = useState<string>(flow.payment_config?.pixManual?.bankName || '');
   const [allowProofUpload, setAllowProofUpload] = useState<boolean>(flow.payment_config?.pixManual?.allowProofUpload ?? true);
+  const [trustModeEnabled, setTrustModeEnabled] = useState<boolean>(flow.payment_config?.trustModeEnabled === true);
 
   // Webhook + auto PDF delivery (principal)
   const [webhookProvider, setWebhookProvider] = useState<WebhookProvider>(
@@ -421,6 +422,7 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
     setPixReceiverName(next.pixReceiverName);
     setPixBankName(next.pixBankName);
     setAllowProofUpload(next.allowProofUpload);
+    setTrustModeEnabled(next.trustModeEnabled);
     setDeliveryType(next.deliveryType);
     setDeliveryFileUrl(next.deliveryFileUrl);
     setDeliveryFileName(next.deliveryFileName);
@@ -564,6 +566,8 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
           : undefined,
       instructionsText: deliveryType === 'instructions' ? deliveryInstructions : undefined,
     },
+    trustModeEnabled:
+      trustModeEnabled && checkoutMode === 'pix_manual' && deliveryType === 'digital_file' && Boolean(deliveryFileUrl),
   });
 
   const handleTestWebhookServer = async () => {
@@ -2168,6 +2172,24 @@ export const FlowBuilder: React.FC<FlowBuilderProps> = ({
                           className="w-full px-3 py-2 bg-black border border-[#262626] rounded-xl text-xs text-white focus:outline-none focus:border-[#00FF00]"
                         />
                       </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#1c1c1c]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-gray-200">Modo Confiança — enviar o PDF antes do pagamento</span>
+                        <label className="relative inline-flex items-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={trustModeEnabled}
+                            onChange={(e) => setTrustModeEnabled(e.target.checked)}
+                            className="sr-only peer"
+                          />
+                          <div className="w-8 h-4 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-amber-500"></div>
+                        </label>
+                      </div>
+                      <p className="text-[11px] text-amber-300/90 mt-1.5 leading-relaxed">
+                        Desligado (padrão): o PDF só libera depois que você confirma o Pix. Ligado: depois da apresentação, quando o cliente diz que quer comprar, o agente pede o e-mail, envia o PDF no chat e por e-mail e cobra o Pix em seguida. Atenção: parte dos clientes não paga — essa perda é sua escolha. Vale só para venda direta com PDF.
+                      </p>
                     </div>
 
                     <div className="flex items-center justify-between pt-2 border-t border-[#1c1c1c]">

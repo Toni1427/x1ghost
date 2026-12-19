@@ -22,6 +22,8 @@ import {
   getOrCreateBuyerSession,
   appendBuyerMessage,
   isMessageProcessed,
+  saveBuyerActiveOrder,
+  loadBuyerActiveOrder,
 } from '../../lib/buyerSession';
 import { Lock, Send, Sliders, ArrowDown, Smile, Mic, Paperclip, ShieldCheck, Clock, ArrowRight, BadgeCheck } from 'lucide-react';
 import type { Order } from '../../types';
@@ -167,12 +169,23 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       const slug = activeOrder.slug || publicSlug || flow.public_slug || 'atendimento-oficial';
       const session = getOrCreateBuyerSession(slug, language);
       const res = await fetch(
-        `/api/payment/status?orderId=${activeOrder.id}&buyerSessionId=${session.sessionId}`
+        `/api/payment/status?orderId=${encodeURIComponent(activeOrder.id)}&buyerSessionId=${encodeURIComponent(session.sessionId)}`
       );
       if (res.ok) {
         const data = await res.json();
         if (data.order) {
-          setActiveOrder((prev) => (prev ? { ...prev, ...data.order } : data.order));
+          const merged = { ...(activeOrder || {}), ...data.order, slug: data.order.slug || activeOrder.slug || slug };
+          setActiveOrder(merged as Order);
+          if (isPublicView && publicSlug) saveBuyerActiveOrder(publicSlug, merged);
+          if ((data.order.financialStatus === 'confirmed' || data.order.deliveryStatus === 'delivered') && data.order.deliveryPayload) {
+            const deliveryId = `delivery_${data.order.id}`;
+            const trustPending = data.order.financialStatus !== 'confirmed';
+            const text = trustPending
+              ? 'Eu confio em você: já te enviei o material aqui no chat e também por e-mail. Agora fico no aguardo do teu pagamento pelo Pix do cartão acima.'
+              : 'Pagamento confirmado! Seu material foi liberado aqui no chat, no cartão do pedido acima, e também foi enviado para o seu e-mail.';
+            setMessages((prev) => prev.some((m) => m.id === deliveryId) ? prev : [...prev, { id: deliveryId, node: { id: deliveryId, type: 'text', content: { pt: text, en: text, es: text } }, sender: 'bot', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+            if (isPublicView && publicSlug) appendBuyerMessage(publicSlug, { id: deliveryId, sender: 'bot', text, nodeType: 'text', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+          }
           if (data.order.financialStatus === 'confirmed') {
             const checkoutNode = Object.values(flow.nodes).find((n) => n.type === 'checkout');
             if (checkoutNode?.nextNodeId) {
@@ -189,16 +202,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   };
 
   useEffect(() => {
-    if (
-      isPublicView ||
-      !activeOrder?.id ||
-      activeOrder.id !== restoredOrderId.current
-    ) {
-      return;
-    }
+    if (!activeOrder?.id) return;
+    if (!isPublicView && activeOrder.id !== restoredOrderId.current) return;
     restoredOrderId.current = null;
     void handleCheckOrderStatus();
-  }, [activeOrder?.id, isPublicView]);
+    if (activeOrder.financialStatus === 'confirmed' && activeOrder.deliveryStatus === 'delivered') return;
+    const timer = window.setInterval(() => { void handleCheckOrderStatus(); }, 5000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeOrder?.id, activeOrder?.financialStatus, activeOrder?.deliveryStatus, isPublicView]);
 
   const registerBuyerOrder = async (slug: string, method: string) => {
     const session = getOrCreateBuyerSession(slug, language);
@@ -216,11 +228,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       throw new Error(result.error || 'Não foi possível registrar o pedido.');
     }
 
-    const order = result.order;
-    setActiveOrder({
-      ...order,
-      metadata: { brCode: result.pix?.brCode },
-    });
+    const order = { ...result.order, slug };
+    const withMeta = { ...order, metadata: { brCode: result.pix?.brCode } };
+    setActiveOrder(withMeta);
+    if (isPublicView && publicSlug) saveBuyerActiveOrder(publicSlug, withMeta);
     return order;
   };
 
@@ -239,7 +250,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) return false;
-      setActiveOrder((prev) => (prev ? { ...prev, buyerEmail: result.order?.buyerEmail || email } : prev));
+      setActiveOrder((prev) => {
+        const merged = prev ? { ...prev, ...(result.order || {}), buyerEmail: result.order?.buyerEmail || email } : prev;
+        if (merged && isPublicView && publicSlug) saveBuyerActiveOrder(publicSlug, merged);
+        return merged;
+      });
+      if (result.order?.deliveryStatus === 'delivered') void handleCheckOrderStatus();
       return true;
     } catch (err) {
       console.error('Erro ao salvar e-mail do comprador:', err);
@@ -258,6 +274,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   // Restore persisted session messages on mount (for public buyer chat)
   useEffect(() => {
     if (isPublicView && publicSlug) {
+      const savedOrder0 = loadBuyerActiveOrder(publicSlug);
+      if (savedOrder0?.id) setActiveOrder(savedOrder0 as Order);
       const session = getOrCreateBuyerSession(publicSlug, language);
       if (session.messages && session.messages.length > 0) {
         const restored: ChatMessageItem[] = session.messages.map((m) => ({
@@ -282,6 +300,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
               : undefined,
           },
         }));
+        const savedOrder = loadBuyerActiveOrder(publicSlug);
+        if (savedOrder?.id) setActiveOrder(savedOrder as Order);
         setMessages(restored);
         setCurrentNodeId(null);
         // BUG DE RELOAD: sem restaurar `hasStarted`, a conversa voltava do
@@ -680,11 +700,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         lowerText.includes('mandei o pix');
 
       if (isClaimingPayment) {
+        if (activeOrder?.id) await handleCheckOrderStatus();
         setHeaderStatus('online');
         playIncomingSound();
         const paymentMethod =
           activeOrder?.method || flow.payment_config?.defaultMethod || 'external_link';
-        const paymentClaimReply = getPaymentClaimReply(paymentMethod);
+        const delivered = activeOrder?.deliveryStatus === 'delivered' || activeOrder?.financialStatus === 'confirmed';
+        const paymentClaimReply = delivered
+          ? 'Seu material já está liberado aqui no chat, no cartão do pedido acima, com botão para baixar. Também enviamos para o seu e-mail.'
+          : getPaymentClaimReply(paymentMethod);
 
         const claimMsg: ChatMessageItem = {
           id: `claim_${Date.now()}`,
@@ -944,7 +968,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             id: `checkout_card_${Date.now()}`,
             type: 'checkout',
             content: {
-              pt: `⚡ ACESSO LIBERADO: ${displayProductName}\n\nClique no botão abaixo para concluir sua compra com segurança na página oficial de pagamento:`,
+              pt: `Pedido: ${displayProductName}`,
               en: `⚡ SECURE PAYMENT: ${displayProductName}\n\nClick the button below to complete your purchase securely:`,
               es: `⚡ ACCESO HABILITADO: ${displayProductName}\n\nHaz clic en el botón de abajo para completar tu compra de forma segura:`,
             },
@@ -1281,7 +1305,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         }
         buyerEmail={activeOrder?.buyerEmail}
         onProofSubmitted={(proofUrl) => {
-          setActiveOrder((prev) => (prev ? { ...prev, proofUrl } : null));
+          setActiveOrder((prev) => { const next = prev ? { ...prev, proofUrl } : null; if (next && isPublicView && publicSlug) saveBuyerActiveOrder(publicSlug, next); return next; });
+          void handleCheckOrderStatus();
         }}
       />
     </div>

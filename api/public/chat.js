@@ -93,6 +93,7 @@ function sanitizePaymentConfig(paymentConfig) {
       ? paymentConfig.enabledMethods
       : ['external_link'],
     defaultMethod: paymentConfig.defaultMethod || 'external_link',
+    trustModeEnabled: paymentConfig.trustModeEnabled === true,
     externalLink: paymentConfig.externalLink || undefined,
     pixManual: paymentConfig.pixManual
       ? {

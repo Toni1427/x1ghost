@@ -16,6 +16,8 @@ import {
   cancelOrderAsync,
   refundOrderAsync,
   getAuditLogsForOrderAsync,
+  releaseTrustDeliveryAsync,
+  recordOrderEventAsync,
 } from '../server/src/orderStore.js';
 import { normalizeEmail, sendDeliveryEmailAsync } from '../server/src/emailService.js';
 import { getOrderStorageStatus, markWebhookEventProcessed } from '../server/src/orderRepository.js';
@@ -39,6 +41,15 @@ export const config = { api: { bodyParser: false } };
 
 const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_PAYMENT_BODY_BYTES = 6 * 1024 * 1024;
+
+async function sendAndLogDeliveryEmail(order, options={}) {
+  const emailResult = await sendDeliveryEmailAsync(order, options);
+  try {
+    await recordOrderEventAsync({ orderId: order.id, action: emailResult.sent ? 'delivery_email_sent' : 'delivery_email_failed', actor: 'system', details: { provider: emailResult.provider || 'brevo', reason: emailResult.reason || null, messageId: emailResult.messageId || null, trust: options.trust === true } });
+  } catch (err) { console.warn('[Email] Falha ao registrar evento:', err?.message); }
+  console.log(JSON.stringify({ event: emailResult.sent ? 'x1_delivery_email_sent' : 'x1_delivery_email_failed', orderPublicId: order.publicId, reason: emailResult.reason || null, messageId: emailResult.messageId || null }));
+  return emailResult;
+}
 
 const PROOF_EXTENSIONS = {
   'image/jpeg': 'jpg',
@@ -645,6 +656,12 @@ export default async function handler(req, res) {
         deliveryConfig: attendance.payment_config?.delivery,
       });
 
+      let trustEmail = null;
+      if (order.metadata?.trustModeEnabled && order.buyerEmail) {
+        const rel = await releaseTrustDeliveryAsync({ orderId: order.id, buyerSessionId });
+        if (rel.success && rel.released) trustEmail = await sendAndLogDeliveryEmail(rel.order, { trust: true });
+        Object.assign(order, rel.order || {});
+      }
       let brCodeData = null;
       const pixCfg = attendance.payment_config?.pixManual;
       if (method === 'pix_manual' && pixCfg?.keyValue) {
@@ -669,8 +686,12 @@ export default async function handler(req, res) {
           financialStatus: order.financialStatus,
           deliveryStatus: order.deliveryStatus,
           proofUrl: order.proofUrl || null,
+          buyerEmail: order.buyerEmail || null,
+          trustModeEnabled: order.metadata?.trustModeEnabled === true,
+          deliveryPayload: order.deliveryStatus === 'delivered' ? order.deliveryPayload : null,
           createdAt: order.createdAt,
         },
+        deliveryEmail: trustEmail,
         pix: brCodeData
           ? {
             brCode: brCodeData.brCode,
@@ -728,7 +749,9 @@ export default async function handler(req, res) {
           confirmedAt: order.confirmedAt || null,
           createdAt: order.createdAt,
           updatedAt: order.updatedAt,
-          deliveryPayload: order.financialStatus === 'confirmed' ? order.deliveryPayload : null,
+          buyerEmail: order.buyerEmail || null,
+          trustModeEnabled: order.metadata?.trustModeEnabled === true,
+          deliveryPayload: (order.financialStatus === 'confirmed' || order.deliveryStatus === 'delivered') ? order.deliveryPayload : null,
         },
       });
     } catch (err) {
@@ -842,10 +865,20 @@ export default async function handler(req, res) {
       });
       if (!result.success) return res.status(400).json({ success: false, error: result.error });
 
+      let finalOrder = result.order;
+      let deliveryEmail = null;
+      if (finalOrder.metadata?.trustModeEnabled) {
+        const rel = await releaseTrustDeliveryAsync({ orderId: finalOrder.id, buyerSessionId: finalOrder.buyerSessionId });
+        if (rel.success) {
+          finalOrder = rel.order;
+          if (rel.released) deliveryEmail = await sendAndLogDeliveryEmail(finalOrder, { trust: true });
+        }
+      }
       return res.status(200).json({
         success: true,
-        message: 'E-mail registrado no pedido.',
-        order: { id: result.order.id, publicId: result.order.publicId, buyerEmail: result.order.buyerEmail },
+        message: finalOrder.deliveryStatus === 'delivered' ? 'Eu confio em você: já te enviei o material. Agora fico no aguardo do teu pagamento.' : 'E-mail registrado no pedido.',
+        deliveryEmail,
+        order: { id: finalOrder.id, publicId: finalOrder.publicId, buyerEmail: finalOrder.buyerEmail, financialStatus: finalOrder.financialStatus, deliveryStatus: finalOrder.deliveryStatus, trustModeEnabled: finalOrder.metadata?.trustModeEnabled === true, deliveryPayload: finalOrder.deliveryStatus === 'delivered' ? finalOrder.deliveryPayload : null },
       });
     } catch (err) {
       console.error('[API /api/payment?action=buyer-email Error]:', err);
@@ -877,6 +910,7 @@ export default async function handler(req, res) {
         return res.status(403).json({ success: false, error: 'Pedido de outro vendedor.' });
       }
 
+      const alreadyDelivered = order.deliveryStatus === 'delivered';
       const result = await confirmOrderManualAsync({
         orderId: order.id,
         sellerId,
@@ -886,7 +920,7 @@ export default async function handler(req, res) {
       if (!result.success) return res.status(400).json({ success: false, error: result.error });
 
       // E-mail de entrega (não bloqueia a resposta; falha é apenas registrada).
-      const emailResult = await sendDeliveryEmailAsync(result.order);
+      const emailResult = alreadyDelivered ? { sent: false, reason: 'already_delivered', provider: 'brevo' } : await sendAndLogDeliveryEmail(result.order);
       if (!emailResult.sent && emailResult.reason !== 'not_configured' && emailResult.reason !== 'no_buyer_email') {
         console.warn(`[API confirm-manual] E-mail de entrega não enviado (${emailResult.reason}): pedido ${result.order.publicId}`);
       }
@@ -1297,7 +1331,7 @@ export default async function handler(req, res) {
             });
           }
           const confirmedOrder = (await getOrderByIdAsync(order.id)) || result.order;
-          const emailResult = await sendDeliveryEmailAsync(confirmedOrder);
+          const emailResult = await sendAndLogDeliveryEmail(confirmedOrder);
           if (!emailResult.sent && emailResult.reason !== 'not_configured' && emailResult.reason !== 'no_buyer_email') {
             console.warn(`[Webhook] E-mail de entrega não enviado (${emailResult.reason}): pedido ${confirmedOrder.publicId}`);
           }

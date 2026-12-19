@@ -83,6 +83,8 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
   const [emailSaveState, setEmailSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const isConfirmed = financialStatus === 'confirmed';
+  const isDelivered = deliveryStatus === 'delivered' && Boolean(deliveryPayload);
+  const trustDelivered = isDelivered && !isConfirmed;
 
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -154,6 +156,8 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00a884]/20 text-[#00a884] border border-[#00a884]/40 flex items-center gap-1">
               <Check className="w-3 h-3" /> Pago
             </span>
+          ) : trustDelivered ? (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#00a884]/20 text-[#00a884] border border-[#00a884]/40">Entregue · aguardando Pix</span>
           ) : (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40">
               Aguardando
@@ -177,6 +181,13 @@ export const PaymentCard: React.FC<PaymentCardProps> = ({
           </div>
         </div>
 
+        {trustDelivered && deliveryPayload?.type === 'digital_file' && deliveryPayload.fileUrl && (
+          <div className="bg-[#00a884]/10 border border-[#00a884]/30 rounded-xl p-3 space-y-2 mt-2">
+            <div className="text-xs font-bold text-[#00a884]">Eu confio em você: já te enviei o material.</div>
+            <p className="text-[11px] text-gray-200">Agora fico no aguardo do teu pagamento pelo Pix abaixo.</p>
+            <a href={deliveryPayload.fileUrl} target="_blank" rel="noopener noreferrer" download className="w-full bg-[#00a884] hover:bg-[#008f6f] text-white font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2"><Download className="w-4 h-4" /><span>Baixar {deliveryPayload.fileName || 'Arquivo Digital'}</span></a>
+          </div>
+        )}
         {/* Confirmed Delivery View */}
         {isConfirmed ? (
           <div className="bg-[#00a884]/10 border border-[#00a884]/30 rounded-xl p-3 space-y-2 mt-2">

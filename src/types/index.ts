@@ -356,6 +356,8 @@ export interface PaymentConfig {
   pixManual?: PixManualConfig;
   integratedProvider?: IntegratedProviderConfig;
   delivery?: DeliveryConfig;
+  /** Modo Confiança: entrega o PDF antes do Pix (só venda direta). Padrão desligado. */
+  trustModeEnabled?: boolean;
 }
 
 export type FinancialStatus =
@@ -403,7 +405,8 @@ export interface Order {
   confirmedAt?: string;
   confirmedBy?: string; // Ex: 'manual_seller:user_123' ou 'webhook:provider'
   auditJustification?: string;
-  deliveryPayload?: DeliveryPayload;
+  deliveryPayload?: DeliveryPayload | null;
+  trustModeEnabled?: boolean;
   metadata?: Record<string, any>;
   createdAt: string;
   updatedAt: string;

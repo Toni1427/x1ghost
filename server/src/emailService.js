@@ -94,7 +94,7 @@ function buildDeliveryBlock(order) {
   return '<p>O vendedor entrará em contato para combinar a entrega.</p>';
 }
 
-function buildDeliveryEmailHtml(order) {
+function buildDeliveryEmailHtml(order, trust=false) {
   const safeName = escapeHtml(order.productName || 'Seu produto');
   const safeId = escapeHtml(order.publicId || order.id);
   const safeAmount = escapeHtml(order.amountFormatted || '');
@@ -106,9 +106,9 @@ function buildDeliveryEmailHtml(order) {
         <img src="https://x1ghost.com/logo.png" alt="X1 Ghost" width="120" style="display:block;" />
       </div>
       <div style="padding:28px;">
-        <h1 style="margin:0 0 8px;font-size:20px;color:#00FF00;">Pagamento confirmado! 🎉</h1>
+        <h1 style="margin:0 0 8px;font-size:20px;color:#00FF00;">${trust ? 'Seu material chegou! 🎉' : 'Pagamento confirmado! 🎉'}</h1>
         <p style="margin:0 0 20px;font-size:14px;color:#e5e7eb;line-height:1.5;">
-          Recebemos seu pagamento e liberamos o acesso ao seu produto.
+          ${trust ? 'Eu confio em você: já te enviei o material. Agora fico no aguardo do teu pagamento pelo Pix combinado no atendimento.' : 'Recebemos seu pagamento e liberamos o acesso ao seu produto.'}
           Guarde este e-mail — ele é sua garantia de acesso.
         </p>
         <table style="width:100%;border-collapse:collapse;margin:0 0 24px;font-size:13px;">
@@ -134,9 +134,9 @@ function buildDeliveryEmailHtml(order) {
 </html>`;
 }
 
-function buildDeliveryEmailText(order) {
+function buildDeliveryEmailText(order, trust=false) {
   const lines = [
-    'Pagamento confirmado!',
+    trust ? 'Seu material chegou! Eu confio em você: já te enviei o material. Agora fico no aguardo do teu pagamento pelo Pix combinado no atendimento.' : 'Pagamento confirmado!',
     '',
     `Pedido: ${order.publicId || order.id}`,
     `Produto: ${order.productName}`,
@@ -163,7 +163,8 @@ function buildDeliveryEmailText(order) {
  * Envia o e-mail de entrega de um pedido já confirmado.
  * Nunca lança: devolve { sent, reason? } para o chamador apenas registrar.
  */
-export async function sendDeliveryEmailAsync(order) {
+export async function sendDeliveryEmailAsync(order, options={}) {
+  const trust = options.trust === true || (order?.financialStatus !== 'confirmed' && order?.metadata?.trustModeEnabled === true);
   if (!isEmailConfigured()) {
     return { sent: false, reason: 'not_configured', provider: 'brevo' };
   }
@@ -174,8 +175,8 @@ export async function sendDeliveryEmailAsync(order) {
   }
 
   try {
-    const html = buildDeliveryEmailHtml(order);
-    const text = buildDeliveryEmailText(order);
+    const html = buildDeliveryEmailHtml(order, trust);
+    const text = buildDeliveryEmailText(order, trust);
     const subject = `Seu acesso chegou! (${order.publicId || order.id})`;
 
     const result = await sendEmail(to, subject, html, text);

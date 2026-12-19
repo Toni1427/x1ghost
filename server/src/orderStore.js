@@ -124,6 +124,7 @@ export function createOrder(params) {
     metadata: {
       ...params.metadata,
       deliveryConfig: params.deliveryConfig || params.paymentConfig?.delivery,
+      trustModeEnabled: params.paymentConfig?.trustModeEnabled === true && params.method === 'pix_manual',
     },
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -392,6 +393,32 @@ function buildDeliveryPayload(order) {
   }
 }
 
+export function releaseTrustDelivery(params) {
+  const allOrders = getPersistedOrders();
+  const order = allOrders.find((o) => o.id === params.orderId || o.publicId === params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+  if (params.buyerSessionId && order.buyerSessionId !== params.buyerSessionId) return { success: false, error: 'Acesso não autorizado ao pedido.' };
+  if (!order.metadata?.trustModeEnabled || order.method !== 'pix_manual') return { success: false, released: false, order };
+  if (order.deliveryStatus === 'delivered' && order.deliveryPayload?.fileUrl) return { success: true, released: false, alreadyDelivered: true, order };
+  const deliveryResult = buildDeliveryPayload(order);
+  if (deliveryResult.deliveryPayload?.type !== 'digital_file' || !deliveryResult.deliveryPayload.fileUrl) return { success: false, error: 'Arquivo digital não configurado.' };
+  order.deliveryStatus = 'delivered';
+  order.deliveryPayload = deliveryResult.deliveryPayload;
+  order.metadata = { ...order.metadata, trustDeliveredAt: new Date().toISOString() };
+  order.updatedAt = new Date().toISOString();
+  savePersistedOrders(allOrders);
+  appendAuditLog({ id: `aud_${Date.now()}_${Math.random().toString(36).substring(2,6)}`, orderId: order.id, sellerId: order.sellerId, action: 'trust_delivery_released', actor: 'system', details: { deliveryType: 'digital_file', financialStatus: order.financialStatus }, timestamp: order.updatedAt });
+  return { success: true, released: true, order };
+}
+
+export function recordOrderEvent(params) {
+  const order = getOrderById(params.orderId);
+  if (!order) return null;
+  const log = { id: `aud_${Date.now()}_${Math.random().toString(36).substring(2,6)}`, orderId: order.id, sellerId: order.sellerId, action: params.action, actor: params.actor || 'system', details: params.details || {}, timestamp: new Date().toISOString() };
+  appendAuditLog(log);
+  return log;
+}
+
 export function reprocessDelivery(params) {
   const allOrders = getPersistedOrders();
   const order = allOrders.find((o) => o.id === params.orderId);
@@ -651,6 +678,24 @@ export async function refundOrderAsync(params) {
     await persistNewAuditLogs(order.id, before);
   }
   return result;
+}
+
+export async function releaseTrustDeliveryAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return { success: false, error: 'Pedido não encontrado.' };
+  const before = auditIdSet(order.id);
+  const result = releaseTrustDelivery({ ...params, orderId: order.id });
+  if (result.success && result.released) { await persistOrder(result.order); await persistNewAuditLogs(order.id, before); }
+  return result;
+}
+
+export async function recordOrderEventAsync(params) {
+  const order = await getOrderByIdAsync(params.orderId);
+  if (!order) return null;
+  const before = auditIdSet(order.id);
+  const log = recordOrderEvent({ ...params, orderId: order.id });
+  await persistNewAuditLogs(order.id, before);
+  return log;
 }
 
 export async function getAuditLogsForOrderAsync(orderId) {

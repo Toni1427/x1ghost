@@ -291,6 +291,8 @@ export default async function handler(req, res) {
           ? pickBonuses(activeConfig?.structured_data)
           : pickBonuses(clientStructuredData);
 
+    const trustModeEnabled = published?.payment_config?.trustModeEnabled === true;
+    const hasDigitalDelivery = published?.payment_config?.delivery?.type === 'digital_file';
     const hasPixManual =
       Boolean(published?.payment_config?.pixManual?.enabled) &&
       Boolean(published?.payment_config?.pixManual?.keyValue);
@@ -321,6 +323,7 @@ PreÃ§o: ${
       }
 Link de Pagamento Cadastrado: ${approvedCheckoutLink ? approvedCheckoutLink : '[NENHUM LINK CADASTRADO NO MOMENTO]'}
 BÃ´nus inclusos na oferta: ${approvedBonuses.length ? `\n- ${approvedBonuses.join('\n- ')}` : '[NENHUM BÃ”NUS CADASTRADO â€” nÃ£o cite nenhum bÃ´nus]'}
+Entrega digital pelo sistema: ${hasDigitalDelivery ? (trustModeEnabled ? 'MODO CONFIANÇA LIGADO. Apresente o produto primeiro; quando o cliente disser que quer comprar, peça o e-mail no cartão do pedido. O sistema envia o PDF no chat e por e-mail antes do Pix e cobra em seguida. Nunca diga que não consegue enviar arquivos.' : 'PDF liberado pelo sistema no chat e por e-mail depois que o vendedor confirmar o Pix. Nunca diga que não consegue enviar arquivos; explique que o botão de baixar aparece no cartão do pedido após a confirmação.') : 'NÃO CONFIGURADA'}
 Pix manual no prÃ³prio chat: ${
         hasPixManual
           ? `DISPONÃVEL (chave ${published?.payment_config?.pixManual?.keyType || 'pix'}: ${published?.payment_config?.pixManual?.keyValue}). O botÃ£o de pagamento aparece automaticamente no chat; nÃ£o precisa digitar a chave na conversa.`

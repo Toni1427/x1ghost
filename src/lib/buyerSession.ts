@@ -7,7 +7,8 @@ export interface BuyerSessionData {
   updatedAt: string;
   language: SupportedLanguage;
   messages: BuyerSessionMessage[];
-  processedMsgIds: string[]; // Idempotency tracker
+  processedMsgIds: string[];
+  activeOrder?: Record<string, any> | null;
 }
 
 const SESSION_PREFIX = 'x1_buyer_session_';
@@ -143,3 +144,12 @@ export const resetBuyerSession = (slug: string, newLang: SupportedLanguage = 'pt
   }
   return getOrCreateBuyerSession(slug, newLang);
 };
+
+export const saveBuyerActiveOrder = (slug: string, order: Record<string, any> | null): void => {
+  const session = getOrCreateBuyerSession(slug);
+  // Não guarda o link do arquivo: ele é buscado de novo no status autorizado.
+  const safe = order ? { ...order, deliveryPayload: undefined } : null;
+  session.activeOrder = safe;
+  saveBuyerSession(session);
+};
+export const loadBuyerActiveOrder = (slug: string): Record<string, any> | null => getOrCreateBuyerSession(slug).activeOrder || null;

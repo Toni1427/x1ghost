@@ -187,6 +187,12 @@ function buildPaymentConfig(raw, previous = undefined) {
     };
   }
 
+  config.trustModeEnabled =
+    raw.trustModeEnabled === true &&
+    config.defaultMethod === 'pix_manual' &&
+    raw.delivery?.type === 'digital_file' &&
+    Boolean(raw.delivery?.digitalFile?.fileUrl);
+
   if (raw.delivery) {
     config.delivery = {
       type: raw.delivery.type || 'instructions',

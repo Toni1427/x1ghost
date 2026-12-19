@@ -47,6 +47,7 @@ export interface CheckoutState {
   deliveryExternalUrl: string;
   deliveryInstructions: string;
   webhookProvider: WebhookProvider;
+  trustModeEnabled: boolean;
 }
 
 const CHECKOUT_MODES: CheckoutMode[] = ['pix_manual', 'external_link', 'integrated'];
@@ -87,6 +88,7 @@ export const DEFAULT_CHECKOUT_STATE: CheckoutState = {
   deliveryExternalUrl: '',
   deliveryInstructions: '',
   webhookProvider: 'generic',
+  trustModeEnabled: false,
 };
 
 function asString(value: unknown, fallback = ''): string {
@@ -159,6 +161,7 @@ export function buildCheckoutState(paymentConfig?: PaymentConfig | null): Checko
     webhookProvider: isWebhookProvider(integratedProvider?.provider)
       ? integratedProvider.provider
       : DEFAULT_CHECKOUT_STATE.webhookProvider,
+    trustModeEnabled: paymentConfig.trustModeEnabled === true,
   };
 }
 
@@ -182,5 +185,6 @@ export function checkoutStateSignature(state: CheckoutState): string {
     state.deliveryExternalUrl,
     state.deliveryInstructions,
     state.webhookProvider,
+    state.trustModeEnabled,
   ].join('|');
 }
