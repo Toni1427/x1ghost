@@ -17,6 +17,7 @@ import {
   FROM_EMAIL,
   FROM_NAME,
 } from '../../lib/email.js';
+import { exposedDeliveryPayload } from './privateDelivery.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -175,8 +176,10 @@ export async function sendDeliveryEmailAsync(order, options={}) {
   }
 
   try {
-    const html = buildDeliveryEmailHtml(order, trust);
-    const text = buildDeliveryEmailText(order, trust);
+    // Link do PDF no e-mail é temporário assinado (7 dias), nunca o direto.
+    const safeOrder = { ...order, deliveryPayload: await exposedDeliveryPayload(order) };
+    const html = buildDeliveryEmailHtml(safeOrder, trust);
+    const text = buildDeliveryEmailText(safeOrder, trust);
     const subject = `Seu acesso chegou! (${order.publicId || order.id})`;
 
     const result = await sendEmail(to, subject, html, text);

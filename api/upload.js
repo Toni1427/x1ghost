@@ -1,5 +1,5 @@
 import { put } from '@vercel/blob';
-import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets } from '../server/src/supabaseStorage.js';
+import { uploadToSupabaseStorage, getSupabaseStorageConfig, ensureBuckets, createSignedStorageUrl } from '../server/src/supabaseStorage.js';
 import { authenticateSeller } from '../server/src/clerkAuth.js';
 
 /**
@@ -57,7 +57,7 @@ export default async function handler(req, res) {
     // Determine type: image, audio, or document
     const isImage = contentType.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(filename);
     const isAudio = contentType.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac|weba)$/i.test(filename);
-    const folder = isImage ? 'avatars' : isAudio ? 'audios' : 'pdfs';
+    const folder = isImage ? 'avatars' : isAudio ? 'audios' : 'pdfs-private';
 
     let cleanFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
     if (!isImage && !isAudio && !cleanFilename.toLowerCase().endsWith('.pdf')) {
@@ -88,11 +88,18 @@ export default async function handler(req, res) {
           contentType: putOptions.contentType,
         });
         if (uploaded.ok) {
-          console.log(`[Upload] Sucesso (Supabase Storage): ${uploaded.publicUrl}`);
+          // PDF de entrega fica em bucket privado: o painel guarda a URL
+          // assinada e a entrega gera uma nova a cada pedido (7 dias).
+          let fileUrl = uploaded.publicUrl;
+          if (folder === 'pdfs-private') {
+            const signed = await createSignedStorageUrl(folder, pathname, 7 * 24 * 60 * 60);
+            if (signed.ok) fileUrl = signed.signedUrl;
+          }
+          console.log(`[Upload] Sucesso (Supabase Storage): ${folder}/${pathname}`);
           return res.status(200).json({
             success: true,
-            url: uploaded.publicUrl,
-            downloadUrl: uploaded.publicUrl,
+            url: fileUrl,
+            downloadUrl: fileUrl,
             pathname: uploaded.path,
             filename: cleanFilename,
             size: buffer.length,

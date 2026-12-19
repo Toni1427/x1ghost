@@ -20,6 +20,7 @@ import {
   recordOrderEventAsync,
 } from '../server/src/orderStore.js';
 import { normalizeEmail, sendDeliveryEmailAsync } from '../server/src/emailService.js';
+import { exposedDeliveryPayload } from '../server/src/privateDelivery.js';
 import { getOrderStorageStatus, markWebhookEventProcessed } from '../server/src/orderRepository.js';
 import {
   decryptWebhookSecret,
@@ -688,7 +689,7 @@ export default async function handler(req, res) {
           proofUrl: order.proofUrl || null,
           buyerEmail: order.buyerEmail || null,
           trustModeEnabled: order.metadata?.trustModeEnabled === true,
-          deliveryPayload: order.deliveryStatus === 'delivered' ? order.deliveryPayload : null,
+          deliveryPayload: order.deliveryStatus === 'delivered' ? await exposedDeliveryPayload(order) : null,
           createdAt: order.createdAt,
         },
         deliveryEmail: trustEmail,
@@ -751,7 +752,7 @@ export default async function handler(req, res) {
           updatedAt: order.updatedAt,
           buyerEmail: order.buyerEmail || null,
           trustModeEnabled: order.metadata?.trustModeEnabled === true,
-          deliveryPayload: (order.financialStatus === 'confirmed' || order.deliveryStatus === 'delivered') ? order.deliveryPayload : null,
+          deliveryPayload: (order.financialStatus === 'confirmed' || order.deliveryStatus === 'delivered') ? await exposedDeliveryPayload(order) : null,
         },
       });
     } catch (err) {
@@ -878,7 +879,7 @@ export default async function handler(req, res) {
         success: true,
         message: finalOrder.deliveryStatus === 'delivered' ? 'Eu confio em você: já te enviei o material. Agora fico no aguardo do teu pagamento.' : 'E-mail registrado no pedido.',
         deliveryEmail,
-        order: { id: finalOrder.id, publicId: finalOrder.publicId, buyerEmail: finalOrder.buyerEmail, financialStatus: finalOrder.financialStatus, deliveryStatus: finalOrder.deliveryStatus, trustModeEnabled: finalOrder.metadata?.trustModeEnabled === true, deliveryPayload: finalOrder.deliveryStatus === 'delivered' ? finalOrder.deliveryPayload : null },
+        order: { id: finalOrder.id, publicId: finalOrder.publicId, buyerEmail: finalOrder.buyerEmail, financialStatus: finalOrder.financialStatus, deliveryStatus: finalOrder.deliveryStatus, trustModeEnabled: finalOrder.metadata?.trustModeEnabled === true, deliveryPayload: finalOrder.deliveryStatus === 'delivered' ? await exposedDeliveryPayload(finalOrder) : null },
       });
     } catch (err) {
       console.error('[API /api/payment?action=buyer-email Error]:', err);

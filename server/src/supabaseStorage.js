@@ -17,6 +17,7 @@ import { createClient } from '@supabase/supabase-js';
  */
 
 const BUCKETS = ['avatars', 'audios', 'pdfs', 'proofs'];
+const PRIVATE_BUCKETS = ['pdfs-private'];
 
 function env(...names) {
   for (const name of names) {
@@ -69,12 +70,12 @@ export async function ensureBuckets() {
   const supabase = getSupabaseStorageClient();
   if (!supabase) return { ok: false, skipped: true, reason: 'Supabase Storage não configurado.' };
 
-  for (const bucket of BUCKETS) {
+  for (const bucket of [...BUCKETS, ...PRIVATE_BUCKETS]) {
     try {
       const { data: buckets } = await supabase.storage.listBuckets();
       const exists = (buckets || []).some((b) => b.name === bucket);
       if (!exists) {
-        await supabase.storage.createBucket(bucket, { public: true });
+        await supabase.storage.createBucket(bucket, { public: !PRIVATE_BUCKETS.includes(bucket) });
         console.log(`[SupabaseStorage] Bucket criado: ${bucket}`);
       }
     } catch (err) {
@@ -82,7 +83,7 @@ export async function ensureBuckets() {
       console.warn(`[SupabaseStorage] Bucket ${bucket} já existe ou não pôde ser criado:`, err?.message);
     }
   }
-  return { ok: true, buckets: BUCKETS };
+  return { ok: true, buckets: [...BUCKETS, ...PRIVATE_BUCKETS] };
 }
 
 /**
@@ -131,3 +132,33 @@ export async function deleteFromSupabaseStorage(params) {
 }
 
 export { BUCKETS };
+
+/** URL temporária assinada (bucket privado). */
+export async function createSignedStorageUrl(bucket, path, expiresInSeconds) {
+  const supabase = getSupabaseStorageClient();
+  if (!supabase) return { ok: false, error: 'Supabase Storage não configurado.' };
+  try {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresInSeconds);
+    if (error || !data?.signedUrl) return { ok: false, error: error?.message || 'sem signedUrl' };
+    return { ok: true, signedUrl: data.signedUrl };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+/** Copia objeto de um bucket para outro (ex.: pdfs público -> pdfs-private). */
+export async function copyToPrivateBucket(fromBucket, fromPath, toBucket, toPath) {
+  const supabase = getSupabaseStorageClient();
+  if (!supabase) return { ok: false, error: 'Supabase Storage não configurado.' };
+  try {
+    await ensureBuckets();
+    const { data, error } = await supabase.storage.from(fromBucket).download(fromPath);
+    if (error || !data) return { ok: false, error: error?.message || 'download falhou' };
+    const buffer = Buffer.from(await data.arrayBuffer());
+    const up = await supabase.storage.from(toBucket).upload(toPath, buffer, { contentType: 'application/pdf', upsert: true });
+    if (up.error) return { ok: false, error: up.error.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
